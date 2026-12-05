@@ -1,0 +1,7 @@
+CompileFlags:
+    Remove: [-f*, -m*]
+Diagnostics:
+    Includes:
+        # FreeRTOS.h must be included before other freertos/*.h headers,
+        # even when none of its symbols are used directly.
+        IgnoreHeader: [freertos/FreeRTOS\.h]

@@ -1,0 +1,8 @@
+## IDF Component Manager manifest: managed components are downloaded into
+## managed_components/ on the next build; dependencies.lock pins exact versions.
+dependencies:
+  idf:
+    version: ">=5.5.5"
+  # Board support package for Waveshare ESP32-S3-Touch-AMOLED-1.75C
+  # (display CO5300 + LVGL, touch CST9217, audio ES8311/ES7210).
+  waveshare/esp32_s3_touch_amoled_1_75c: "^3.0.1"

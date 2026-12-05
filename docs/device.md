@@ -1,0 +1,104 @@
+# Device: Waveshare ESP32-S3-Touch-AMOLED-1.75C
+
+The hardware this firmware runs on. Values are marked **[measured]** (read from
+our unit with esptool / boot log), **[BSP]** (from the Waveshare board support
+package `waveshare/esp32_s3_touch_amoled_1_75c` in `managed_components/`), or
+**[1.75 docs]** (from Waveshare's docs for the sibling board *1.75* without "C" —
+probably the same on the 1.75C, but **not verified**).
+
+The **1.75C** (aluminium case, 32 MB flash, side buttons) is NOT the same as the
+**1.75** (16 MB flash, different pins). Never use 1.75 pin numbers or firmware.
+
+## Identity
+
+| | |
+|---|---|
+| Board | Waveshare ESP32-S3-Touch-AMOLED-1.75C, round 1.75" AMOLED in CNC aluminium case |
+| USB | ESP32-S3 built-in USB-Serial/JTAG, VID `303A` PID `1001` [measured] |
+| Serial port | `COM5` on the dev PC [measured] — can change after re-plugging; check Device Manager / `Get-CimInstance Win32_PnPEntity` |
+| MAC | `b8:1f:3f:ca:e4:68` [measured] |
+
+## SoC & memory
+
+| | |
+|---|---|
+| Chip | ESP32-S3R8, QFN56, silicon rev v0.2 [measured] |
+| CPU | dual-core Xtensa LX7, up to 240 MHz [measured: currently configured 160 MHz] |
+| Radio | Wi-Fi 2.4 GHz 802.11 b/g/n, Bluetooth 5 LE [measured] — no 5 GHz Wi-Fi |
+| PSRAM | 8 MB embedded, octal (AP_3v3) [measured + CircuitPython board page] |
+| Flash | 32 MB external, GigaDevice [measured: "Detected size 32768k"] |
+| Crystal | 40 MHz [measured] |
+
+**Current `sdkconfig` does not use all of it (TODO):** flash size is still the
+default 2 MB, PSRAM is disabled, CPU at 160 MHz. Enabling PSRAM (octal) and a
+larger flash size is planned with the display milestone. Flash > 16 MB needs
+32-bit addressing support; 16 MB is the safe setting.
+
+## Display
+
+| | |
+|---|---|
+| Panel | 1.75" round AMOLED, 466 × 466, RGB565 [BSP] |
+| Controller | CO5300 over QSPI (SPI2_HOST) [BSP] |
+| Pins | CS GPIO12, PCLK GPIO38, D0–D3 GPIO4/5/6/7, RST GPIO1 [BSP] |
+| Backlight | none (AMOLED). Brightness via controller command: `bsp_display_brightness_set(percent)` [BSP] |
+| Quirks | Round: the square corners of the frame buffer are invisible. CO5300 needs a column offset (6 on the 1.75) — the BSP handles it. |
+| Behaviour | The AMOLED keeps showing its last frame while powered. If the running firmware doesn't drive the display, the old image stays "frozen". |
+
+## Touch
+
+CST9217 capacitive, 2 points, I2C (shared bus) [BSP]. INT GPIO11, RST GPIO2 [BSP].
+I2C address 0x5A [1.75 docs].
+
+## Shared I2C bus
+
+SCL GPIO14, SDA GPIO15 [BSP]. Devices (7-bit addresses) [1.75 docs, unverified on 1.75C]:
+
+| Addr | Device |
+|---|---|
+| 0x18 | ES8311 speaker codec |
+| 0x34 | AXP2101 power management (battery charger, rails) |
+| 0x40 | ES7210 microphone ADC |
+| 0x5A | CST9217 touch |
+| 0x6B | QMI8658 6-axis IMU |
+| 0x51 | PCF85063 RTC (on 1.75; 1.75C docs only say "an RTC") |
+
+To verify: write an I2C scan and log the addresses that answer.
+
+## Audio
+
+Speaker: ES8311 codec + power amplifier (enable GPIO46), speaker pads on board.
+Microphones: dual mic array via ES7210 (echo-cancellation reference wired).
+I2S [BSP]: MCLK GPIO16, SCLK GPIO9, LRCK GPIO45, DOUT GPIO8, DIN GPIO10.
+BSP API: `bsp_audio_init()`, `bsp_audio_codec_speaker_init()`, `bsp_audio_codec_microphone_init()`.
+
+## Buttons, power, other
+
+- Buttons: BOOT (GPIO0, also selects download mode) and PWR (via AXP2101). The
+  BSP reports `BSP_CAPS_BUTTONS 0` — button handling is our job.
+- Battery: 3.7 V Li-ion via MX1.25 connector, charged by AXP2101.
+- IMU QMI8658 present, but BSP reports `BSP_CAPS_IMU 0` (no driver in BSP).
+- No microSD in the 1.75C BSP (`BSP_CAPS_SDCARD 0`).
+
+## BSP API cheat sheet
+
+Header: `#include "bsp/esp-bsp.h"`
+
+- `bsp_display_start()` → initialises I2C, display, touch, LVGL; returns `lv_display_t*`
+- `bsp_display_lock(timeout_ms)` / `bsp_display_unlock()` — hold while calling LVGL from our tasks
+- `bsp_display_brightness_set(int percent)`
+- `bsp_i2c_init()` — shared I2C bus
+- LVGL version: 9 (via `esp_lvgl_adapter`)
+
+## Firmware history on this unit
+
+- Factory firmware (Waveshare default UI) was **overwritten on 2026-12-05** by our
+  first test flash. To restore it, use Waveshare's **1.75C** factory image
+  (not the 1.75 image from `waveshareteam/ESP32-S3-Touch-AMOLED-1.75`).
+
+## Sources
+
+- BSP: `managed_components/waveshare__esp32_s3_touch_amoled_1_75c/include/bsp/`
+- https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C
+- https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75 (sibling 1.75 board)
+- https://circuitpython.org/board/waveshare_esp32_s3_amoled_175c/

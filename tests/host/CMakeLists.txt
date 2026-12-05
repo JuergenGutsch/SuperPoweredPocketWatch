@@ -1,0 +1,28 @@
+# Host (PC) unit tests for hardware-independent components.
+# Built with g++ in WSL, NOT with ESP-IDF. Run: tools/test.ps1
+cmake_minimum_required(VERSION 3.22)
+project(SuperPoweredPocketWatchHostTests CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+include(FetchContent)
+FetchContent_Declare(
+  googletest
+  URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
+)
+FetchContent_MakeAvailable(googletest)
+
+set(COMPONENTS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../components)
+
+# watch_core: the same sources the firmware uses.
+add_library(watch_core ${COMPONENTS_DIR}/watch_core/src/clock_math.cpp)
+target_include_directories(watch_core PUBLIC ${COMPONENTS_DIR}/watch_core/include)
+target_compile_options(watch_core PRIVATE -Wall -Wextra -Werror)
+
+enable_testing()
+add_executable(watch_core_tests watch_core/clock_math_test.cpp)
+target_link_libraries(watch_core_tests PRIVATE watch_core GTest::gtest_main)
+
+include(GoogleTest)
+gtest_discover_tests(watch_core_tests)
