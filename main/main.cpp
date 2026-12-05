@@ -13,6 +13,7 @@
 #include <sys/time.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -31,11 +32,13 @@
 #include "freertos/task.h"
 #include "pmic_axp2101.hpp"
 #include "time_sync.hpp"
+#include "voice_session.hpp"
 #include "wake_word.hpp"
 #include "watch_core/audio_dsp.hpp"
 #include "watch_core/build_time.hpp"
 #include "watch_core/button_gesture.hpp"
 #include "watch_core/screen_controller.hpp"
+#include "watch_face/ai_face.hpp"
 #include "watch_face/watch_face.hpp"
 
 extern "C" const char* firmware_build_date();
@@ -146,18 +149,37 @@ watch_core::TimeOfDay now() {
     return watch_core::TimeOfDay{local.tm_hour, local.tm_min, local.tm_sec, static_cast<int>(tv.tv_usec / 1000)};
 }
 
-// ---- Voice: wake word "Hey Nova" (docs/ai-mode-plan.md, step 2) ----
+// ---- Voice: "Hey Nova" and AI mode (docs/ai-mode-plan.md) ----
 
 Audio g_audio;
 WakeWord g_wake;
-std::atomic<bool> g_wake_pending{false};  // set by the wake-word task, handled in on_frame
+VoiceSession g_voice;
+lv_obj_t* g_clock_screen = nullptr;
+watch_face::AiFace* g_ai_face = nullptr;
+bool g_ai_shown = false;
+constexpr std::uint32_t kScreenMoveMs = 450;
 
-// Runs in the wake-word task. Plays the chime right away (the echo
-// canceller removes it from the microphones) and asks the UI to wake up.
-void on_wake_word() {
-    static const auto chime = watch_core::make_chime(Audio::kSampleRate);
-    g_wake_pending = true;
-    g_audio.play(chime);
+// Switches between the clock and Nova's oscilloscope; drives the scope.
+// Returns true while the AI screen is showing (the clock is then not drawn).
+bool update_ai_screen(std::uint32_t now_ms, watch_core::AiState state) {
+    const bool active = state != watch_core::AiState::Off;
+    if (active && !g_ai_shown) {
+        // The clock slides up and away, the oscilloscope comes in from below.
+        lv_screen_load_anim(g_ai_face->screen(), LV_SCREEN_LOAD_ANIM_MOVE_TOP, kScreenMoveMs, 0, false);
+        g_ai_shown = true;
+        ESP_LOGI(kTag, "AI mode");
+    } else if (!active && g_ai_shown) {
+        lv_screen_load_anim(g_clock_screen, LV_SCREEN_LOAD_ANIM_MOVE_BOTTOM, kScreenMoveMs, 0, false);
+        g_ai_shown = false;
+        ESP_LOGI(kTag, "clock mode");
+    }
+    if (g_ai_shown) {
+        static std::array<std::int16_t, VoiceSession::kScopeSamples> scope{};
+        g_voice.recent_output(scope);
+        g_ai_face->show(state, now_ms, scope);
+        lv_display_trigger_activity(nullptr);  // keep the screen on while talking to Nova
+    }
+    return g_ai_shown;
 }
 
 // Runs inside the LVGL task, so no display lock is needed here.
@@ -165,20 +187,27 @@ void on_frame(lv_timer_t*) {
     const std::uint32_t now_ms = lv_tick_get();
     const auto t = now();
 
-    const auto gesture = poll_pwr(now_ms);
+    auto gesture = poll_pwr(now_ms);
     if (gesture != watch_core::ButtonGesture::None) {
         ESP_LOGI(kTag, "PWR %s press", gesture == watch_core::ButtonGesture::LongPress ? "long" : "short");
     }
-    if (g_wake_pending.exchange(false) && !g_screen.pocket_mode()) {
-        lv_display_trigger_activity(nullptr);  // counts like a touch: screen on
+    const auto ai_state = g_voice.state();
+    if (ai_state != watch_core::AiState::Off && gesture == watch_core::ButtonGesture::ShortPress) {
+        g_voice.cancel();  // in AI mode a short press ends the conversation (screen stays on)
+        gesture = watch_core::ButtonGesture::None;
     }
     const bool was_pocket = g_screen.pocket_mode();
     const std::uint32_t last_touch_ms = now_ms - lv_display_get_inactive_time(nullptr);
     const auto wanted = g_screen.update(now_ms, last_touch_ms, t.hour, gesture);
     if (g_screen.pocket_mode() != was_pocket) {
         ESP_LOGI(kTag, "pocket mode %s", g_screen.pocket_mode() ? "ON" : "off");
+        if (g_screen.pocket_mode()) {
+            g_voice.cancel();
+        }
     }
     g_wake.set_enabled(!g_screen.pocket_mode());  // no listening in the pocket
+
+    const bool ai_screen = update_ai_screen(now_ms, g_voice.state());
 
     if (g_pending_brightness >= 0) {  // the fresh frame has been drawn by now
         display::set_brightness(g_pending_brightness);
@@ -186,7 +215,9 @@ void on_frame(lv_timer_t*) {
     }
     if (wanted != g_display) {
         if (wanted.on && !g_display.on) {
-            g_face->show(t);  // redraw first, light up on the next frame
+            if (!ai_screen) {
+                g_face->show(t);  // redraw first, light up on the next frame
+            }
             g_pending_brightness = wanted.brightness_percent;
         } else {
             display::set_brightness(wanted.brightness_percent);
@@ -194,8 +225,8 @@ void on_frame(lv_timer_t*) {
         ESP_LOGI(kTag, "screen %s (%d%%)", wanted.on ? "on" : "off", wanted.brightness_percent);
         g_display = wanted;
     }
-    if (g_display.on) {
-        g_face->show(t);  // skip all drawing while dark
+    if (g_display.on && !ai_screen) {
+        g_face->show(t);  // skip all drawing while dark or in AI mode
     }
 }
 
@@ -253,7 +284,7 @@ void start_voice() {
     log_internal_ram("after audio");
     if (kRunAudioSelfTest) {
         xTaskCreate(audio_selftest_task, "audio_test", 4096, nullptr, 4, nullptr);
-    } else if (g_wake.start(g_audio, on_wake_word)) {
+    } else if (g_voice.start(g_audio, g_wake) && g_wake.start(g_audio, g_voice)) {  // session first: it receives frames
         ESP_LOGI(kTag, "listening for \"Hey Nova\"");
     }
     log_internal_ram("after wake word");
@@ -284,8 +315,11 @@ extern "C" void app_main(void) {
 
     // UINT32_MAX becomes -1 inside the BSP = wait forever for the LVGL lock.
     bsp_display_lock(UINT32_MAX);
-    static watch_face::WatchFace face(lv_screen_active());
+    g_clock_screen = lv_screen_active();
+    static watch_face::WatchFace face(g_clock_screen);
     g_face = &face;
+    static watch_face::AiFace ai_face;  // its own screen, shown in AI mode
+    g_ai_face = &ai_face;
     g_screen = watch_core::ScreenController({}, lv_tick_get());
     face.show(now());
     lv_timer_create(on_frame, kFrameMs, nullptr);

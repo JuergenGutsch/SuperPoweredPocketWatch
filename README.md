@@ -49,13 +49,20 @@ plug in again to fix it).
 ### Nova, the voice assistant (in development)
 
 The watch listens for its name: say **"Hey Nova"** in a normal voice from
-about arm's length. It answers with a short two-note chime and the screen
-lights up.
+about arm's length. It answers with a short two-note chime, the clock
+slides away and Nova's **oscilloscope** appears.
 
-For now that's all Nova does — talking to the AI is coming next.
+- **Red lamp glows (gently pulsing):** Nova is listening. Just talk.
+- **Red lamp flickers:** Nova is thinking about what you said.
+- **Green trace moves:** Nova is talking.
+- After **20 seconds** without anyone talking, the clock comes back. A
+  **short press on PWR** ends the conversation right away.
+
+For now Nova is a **parrot**: she repeats what you said. Real answers from
+an AI come next.
 
 - Listening happens **on the watch itself**. Nothing you say is sent
-  anywhere; the watch only waits for "Hey Nova".
+  anywhere (yet).
 - In **pocket mode** Nova doesn't listen.
 
 ### Pocket mode

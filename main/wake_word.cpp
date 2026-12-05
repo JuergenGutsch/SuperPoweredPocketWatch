@@ -7,6 +7,8 @@
 #include "esp_afe_config.h"
 #include "esp_afe_sr_models.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_vad.h"
 #include "esp_wn_iface.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -32,9 +34,9 @@ constexpr int kFeedPriority = 8;
 constexpr int kDetectPriority = 7;
 }  // namespace
 
-bool WakeWord::start(Audio& audio, Callback on_detected) {
+bool WakeWord::start(Audio& audio, VoiceFrameListener& listener) {
     audio_ = &audio;
-    on_detected_ = on_detected;
+    listener_ = &listener;
 
     srmodel_list_t* models = esp_srmodel_init("model");
     if (models == nullptr || models->num == 0) {
@@ -104,6 +106,7 @@ void WakeWord::detect_task(void* arg) {
     auto* self = static_cast<WakeWord*>(arg);
     int ok = 0;
     int failed = 0;
+    bool wake_on = true;
     TickType_t last_report = xTaskGetTickCount();
     for (;;) {
         if (xTaskGetTickCount() - last_report >= pdMS_TO_TICKS(10000)) {
@@ -122,11 +125,24 @@ void WakeWord::detect_task(void* arg) {
             continue;
         }
         ++ok;
-        if (res->wakeup_state == WAKENET_DETECTED) {
-            ESP_LOGI(kTag, "\"Hey Nova\" detected (volume %.1f dB)", res->data_volume);
-            if (self->on_detected_ != nullptr) {
-                self->on_detected_();
+
+        // Switch the wake word on/off here, in the task that uses the AFE.
+        const bool want_wake = self->wake_word_wanted_;
+        if (want_wake != wake_on) {
+            if (want_wake) {
+                self->afe_->enable_wakenet(self->data_);
+            } else {
+                self->afe_->disable_wakenet(self->data_);
             }
+            wake_on = want_wake;
         }
+
+        const bool wake = wake_on && res->wakeup_state == WAKENET_DETECTED;
+        if (wake) {
+            ESP_LOGI(kTag, "\"Hey Nova\" detected (volume %.1f dB)", res->data_volume);
+        }
+        const auto now_ms = static_cast<std::uint32_t>(esp_timer_get_time() / 1000);
+        const std::span<const std::int16_t> audio(res->data, static_cast<std::size_t>(res->data_size) / sizeof(std::int16_t));
+        self->listener_->on_voice_frame(now_ms, audio, res->vad_state == VAD_SPEECH, wake);
     }
 }

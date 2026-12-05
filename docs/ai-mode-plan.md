@@ -14,9 +14,9 @@ speaking, it returns to the clock.
 | Topic | Decision | Why |
 |---|---|---|
 | Assistant name / wake word | **"Hey Nova"** — ESP-SR WakeNet10 model `wn10_heynova` | Ready-made model (no training); short; fits the sci-fi theme. Custom "Hey Ada" (microWakeWord) is a possible later upgrade. |
-| AI provider | **Gemini Live API, directly from the watch** (no server in between) | Fewest moving parts; speech in, speech out over one WebSocket. The AI client sits behind an interface so a server (e.g. C#) can be added later. |
+| AI provider | **Deepgram Voice Agent API, directly from the watch** (no server in between). Changed from Gemini Live on 2026-12-05: the user has a Deepgram key with free credits. | Deepgram is speech-first: one WebSocket, raw 16 kHz audio in, speech out, with a choice of LLM behind it. Details (endpoint, formats, LLM choice, credit use) to verify in step 4. Fewest moving parts. The AI client sits behind an interface so a server (e.g. C#) can be added later. |
 | API key | Compiled in from a git-ignored header, like `wifi_secrets.h` | Personal device; never commit, print or log the key. |
-| Audio format | **16 kHz, 16-bit, mono** everywhere on the device | Speaker and microphones share one I2S bus, so they must use the same rate; WakeNet needs 16 kHz. Gemini's 24 kHz answers are resampled to 16 kHz before playback. |
+| Audio format | **16 kHz, 16-bit, mono** everywhere on the device | Speaker and microphones share one I2S bus, so they must use the same rate; WakeNet needs 16 kHz. Answers are requested at (or resampled to) 16 kHz before playback. |
 | Listening | Wake word runs only when **not in pocket mode** | Saves battery, avoids pocket triggers. Audio leaves the watch only after the wake word. |
 | Timeout | Back to the clock after **20 s** without speech from user **or** Nova | A long answer must not be cut off. |
 
@@ -26,7 +26,7 @@ speaking, it returns to the clock.
  microphones ─► ES7210 ─► I2S ─► AudioIn ──► WakeWord (ESP-SR AFE + WakeNet)
                                     │                 │ "Hey Nova"
                                     │                 ▼
-                                    └──────────► AiSession (Gemini Live, WebSocket/TLS)
+                                    └──────────► AiSession (Deepgram Voice Agent, WebSocket/TLS)
                                                       │ audio 24 kHz
  speaker ◄─ ES8311 ◄─ I2S ◄─ AudioOut ◄─ resample ◄───┘
                                                       
@@ -35,7 +35,7 @@ speaking, it returns to the clock.
 ```
 
 - **Pure logic in `watch_core`** (host-tested): tone generator, audio level
-  (RMS), 24→16 kHz resampler, AI-mode state machine, Gemini message
+  (RMS), 24→16 kHz resampler, AI-mode state machine, AI provider message
   building/parsing (JSON) where practical.
 - **Hardware/network code in `main/`** (or new components): codec setup, audio
   tasks, ESP-SR, Wi-Fi on demand, WebSocket client.
@@ -82,7 +82,7 @@ speaking, it returns to the clock.
 - **CPU warning for step 4:** core 0 runs Wi-Fi, LVGL and the AFE feed (echo
   cancellation). During the boot Wi-Fi sync with the screen on, the feed fell
   behind briefly (278 instead of ~310 results / 10 s) and once the idle
-  watchdog on core 0 fired. Streaming to Gemini keeps Wi-Fi busy the whole
+  watchdog on core 0 fired. Streaming to the AI keeps Wi-Fi busy the whole
   conversation, so AI mode will need a cheaper face (fewer redraws, e.g. no
   gear animation) and/or a different task/core split. Measure again then.
 - **Memory warning for step 4:** only ~60 KB internal RAM left; TLS needs
@@ -94,15 +94,30 @@ speaking, it returns to the clock.
   service (time sync and AI both request it; off when nobody needs it).
 - Record speech into a buffer while Wi-Fi connects (2–5 s).
 
-### 4. Gemini Live connection
-- Verify current API details first: endpoint, model name, audio formats,
-  pricing/free tier, session limits.
+### 4. Deepgram Voice Agent connection
+- Verify current API details first: endpoint, settings message, audio
+  formats, which LLM to use, how the 200 free credits are spent, session limits.
 - WebSocket client (TLS), setup message, stream mic audio up, play audio down
-  (resampled), handle "turn complete" / interruptions.
+  (16 kHz), handle "agent finished speaking" / interruptions. Replace the
+  parrot in `main/voice_session.cpp` with the real AI; keep the parrot as a
+  fallback when there is no key or no network.
 - `main/ai_secrets.h` (git-ignored) + example template.
 - **Done when:** a spoken question gets a spoken answer.
 
-### 5. AI mode UI and timeout
+### 5. AI mode UI and timeout — *done (with parrot mode), 2026-12-05*
+- Implemented: `watch_core::Conversation` (states Off/Listening/Thinking/
+  Talking, 20 s idle, 0.9 s end-of-speech, 15 s max utterance; tested),
+  `watch_core/ai_visuals` (trace, lamp pulse/flicker, playback gain),
+  `watch_face::AiFace` (artwork from `tools/render_oscilloscope.py`,
+  preview `docs/images/ai_face_preview.png`), `main/voice_session.cpp`
+  (recording with 0.4 s pre-roll, playback task, oscilloscope feed).
+  The clock slides up and away (`lv_screen_load_anim`, 450 ms) and returns
+  from the top. Short PWR press in AI mode ends the conversation.
+- **Verified on device:** screen switch, lamp pulse vs. flicker, complete
+  playback, trace follows the sound. AFE output is quiet: playback needed up
+  to 32x gain (8x was too low). Internal RAM after start: ~42 KB free.
+
+Original design notes:
 - `AiModeController` (pure, tested): wake → listening → talking → 20 s idle →
   clock; pocket mode / PWR press cancels.
 - **AI-mode screen (user's design, 2026-12-05):** the clock moves away
@@ -117,7 +132,7 @@ speaking, it returns to the clock.
     the trace (LVGL line from audio samples) and the lamp opacity are live.
   - Bonus: no clock animation in AI mode → less CPU on core 0 while Wi-Fi
     streams (see CPU warning in step 2).
-- Optional intermediate step before Gemini: **"parrot mode"** — record until
+- Optional intermediate step before the real AI: **"parrot mode"** — record until
   the user stops speaking (VAD), play it back with the oscilloscope. Tests the
   whole UI, VAD and the timeout without network.
 - Wake the screen on "Hey Nova".
@@ -135,4 +150,4 @@ speaking, it returns to the clock.
   must be tested.
 - Echo: Nova must not hear its own voice through the mics (AFE echo
   cancellation needs the reference channel).
-- Gemini cost and limits (check in step 4).
+- Deepgram cost and limits (check in step 4).

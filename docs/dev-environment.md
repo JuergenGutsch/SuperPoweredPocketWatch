@@ -28,6 +28,7 @@ Run from the repo root in PowerShell.
 | Host unit tests | `./tools/test.ps1` (`-Filter <regex>`, `-Clean`) | runs in WSL, no device needed |
 | Configure | edit `sdkconfig.defaults`, delete `sdkconfig`, build | `sdkconfig` is regenerated from the defaults; `menuconfig` is interactive (user only) |
 | Re-render watch-face artwork | `tools/.venv/Scripts/python.exe tools/render_watchface.py` | writes `components/watch_face/assets/*.bin`, `generated/watch_face_assets.hpp`, `docs/images/watch_face_preview.png` |
+| Re-render AI-mode (oscilloscope) artwork | `tools/.venv/Scripts/python.exe tools/render_oscilloscope.py` | writes `components/watch_face/assets/scope_*.bin`, `generated/ai_face_assets.hpp`, `docs/images/ai_face_preview.png`; reuses helpers from `render_watchface.py` |
 | Add a managed component | `./tools/idf.ps1 add-dependency "ns/name^x.y.z"` | adds to `main/idf_component.yml` |
 | Clean | `./tools/idf.ps1 fullclean` | |
 
@@ -67,11 +68,13 @@ CLAUDE.md                 agent instructions (imports docs/*.md)
 CMakeLists.txt            ESP-IDF project "SuperPoweredPocketWatch"
 main/                     firmware entry point (app_main) + hardware wiring:
                           display (own LVGL/panel setup), audio (I2S + codecs, TDM),
-                          wake_word (ESP-SR "Hey Nova"), time_sync, pmic_axp2101
+                          wake_word (ESP-SR "Hey Nova"), voice_session (AI mode,
+                          parrot for now), time_sync, pmic_axp2101
   idf_component.yml       managed dependencies (Waveshare BSP, ...)
 components/
   watch_core/             hardware-independent C++ logic (NO ESP-IDF headers)
-  watch_face/             LVGL analog watch face + generated artwork (assets/, generated/)
+  watch_face/             LVGL analog watch face + AI-mode oscilloscope (AiFace),
+                          generated artwork (assets/, generated/)
 partitions.csv            flash layout (6 MB app, 2 MB "model" partition for ESP-SR)
 sdkconfig.defaults        our config changes (PSRAM, flash size, CPU speed, ...)
 managed_components/       downloaded by the component manager (git-ignored)

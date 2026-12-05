@@ -9,4 +9,6 @@ idf_component_register(SRCS "src/clock_math.cpp"
                             "src/screen_controller.cpp"
                             "src/axp2101_regs.cpp"
                             "src/audio_dsp.cpp"
+                            "src/conversation.cpp"
+                            "src/ai_visuals.cpp"
                        INCLUDE_DIRS "include")

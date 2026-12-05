@@ -103,7 +103,8 @@ BSP API: `bsp_audio_init()`, `bsp_audio_codec_speaker_init()`, `bsp_audio_codec_
 
 - Internal RAM is the bottleneck (PSRAM has plenty). Typical: ~200 KB free
   before audio, audio (I2S DMA etc.) ≈ 95 KB, ESP-SR AFE + WakeNet ≈ 45 KB,
-  ~60 KB left.
+  ~60 KB left. With AI mode (voice session, oscilloscope screen) ~42 KB left
+  [measured 2026-12-05].
 - The BSP's display setup (50-row LVGL buffers in PSRAM) makes the SPI driver
   allocate a ~47 KB **contiguous internal** bounce buffer per frame band →
   `Draw bitmap failed: ESP_ERR_NO_MEM` once ESP-SR runs. `psram_dma_direct`
@@ -115,6 +116,8 @@ BSP API: `bsp_audio_init()`, `bsp_audio_codec_speaker_init()`, `bsp_audio_codec_
   feed task on core 0 at priority 8 (above LVGL's 6), detect + AFE task on
   core 1 at 7. With feed below LVGL it lost ~25 % of audio while the face was
   drawn; with everything on one core the idle watchdog fired.
+- The AFE output (processed voice) is quiet: replaying speech needs up to
+  ~32x gain (`main/voice_session.cpp`).
 - Wake word "Hey Nova" (`wn10_heynova`): 6/6 detections at arm's length, no
   false triggers during normal talk (first test, 2026-12-05). Screen wakes
   ~50 ms after detection.

@@ -9,3 +9,6 @@ tools/.venv/
 main/wifi_secrets.h
 # Vendor datasheets: local reference copies only (copyright, size); links in docs/device.md
 docs/datasheets/
+
+# Python bytecode cache (tools/render_oscilloscope.py imports render_watchface.py)
+__pycache__/
