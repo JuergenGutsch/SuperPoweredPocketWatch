@@ -29,10 +29,11 @@ The **1.75C** (aluminium case, 32 MB flash, side buttons) is NOT the same as the
 | Flash | 32 MB external, GigaDevice [measured: "Detected size 32768k"] |
 | Crystal | 40 MHz [measured] |
 
-**Current `sdkconfig` does not use all of it (TODO):** flash size is still the
-default 2 MB, PSRAM is disabled, CPU at 160 MHz. Enabling PSRAM (octal) and a
-larger flash size is planned with the display milestone. Flash > 16 MB needs
-32-bit addressing support; 16 MB is the safe setting.
+**Configured in `sdkconfig.defaults`:** PSRAM octal @ 80 MHz (boot log:
+"Found 8MB PSRAM device … memory test OK"), CPU 240 MHz, flash size 16 MB with
+a 6 MB app partition (`partitions.csv`). Flash > 16 MB would need 32-bit
+addressing; the boot warning "Detected size(32768k) larger than … (16384k)"
+is expected.
 
 ## Display
 

@@ -26,12 +26,30 @@ Run from the repo root in PowerShell.
 | Watch serial output (agent) | `C:/Espressif/tools/python/v6.1.1/venv/Scripts/python.exe -I tools/monitor.py COM5 15` | resets board, prints 15 s, exits |
 | Watch serial output (human) | `./tools/idf.ps1 -p COM5 monitor`, or VS Code "ESP-IDF: Monitor Device" | interactive; exit with `Ctrl+]` |
 | Host unit tests | `./tools/test.ps1` (`-Filter <regex>`, `-Clean`) | runs in WSL, no device needed |
-| Configure (menuconfig) | `./tools/idf.ps1 menuconfig` | interactive — the user runs it, or edit `sdkconfig.defaults` |
+| Configure | edit `sdkconfig.defaults`, delete `sdkconfig`, build | `sdkconfig` is regenerated from the defaults; `menuconfig` is interactive (user only) |
+| Re-render watch-face artwork | `tools/.venv/Scripts/python.exe tools/render_watchface.py` | writes `components/watch_face/assets/*.bin`, `generated/watch_face_assets.hpp`, `docs/images/watch_face_preview.png` |
 | Add a managed component | `./tools/idf.ps1 add-dependency "ns/name^x.y.z"` | adds to `main/idf_component.yml` |
 | Clean | `./tools/idf.ps1 fullclean` | |
 
 `idf.py monitor` and `menuconfig` need a real terminal (TTY); agents can't use
 them — use `tools/monitor.py` and config files instead.
+
+### Artwork pipeline
+
+The watch face is pre-rendered on the PC by `tools/render_watchface.py`
+(Pillow + NumPy, drawn procedurally at 4× and downsampled). The generated
+files are committed, so building the firmware never needs Python/Pillow.
+The script's venv lives in `tools/.venv` (git-ignored); create it with:
+
+```
+C:/Espressif/tools/python/python.exe -m venv tools/.venv
+tools/.venv/Scripts/python.exe -m pip install pillow numpy
+```
+
+Formats: the dial is RGB565 (opaque, 466×466); everything else is ARGB8888
+with a pivot point, rotated at runtime by LVGL. Positions/pivots come from the
+generated header — change layout only in the script, never by hand. Look at
+`docs/images/watch_face_preview.png` after re-rendering.
 
 ## Project layout
 
@@ -42,6 +60,9 @@ main/                     firmware entry point (app_main) + hardware wiring
   idf_component.yml       managed dependencies (Waveshare BSP, ...)
 components/
   watch_core/             hardware-independent C++ logic (NO ESP-IDF headers)
+  watch_face/             LVGL analog watch face + generated artwork (assets/, generated/)
+partitions.csv            flash layout (6 MB app)
+sdkconfig.defaults        our config changes (PSRAM, flash size, CPU speed, ...)
 managed_components/       downloaded by the component manager (git-ignored)
 dependencies.lock         exact versions of managed components (commit it)
 tests/host/               GoogleTest unit tests, built with g++ in WSL

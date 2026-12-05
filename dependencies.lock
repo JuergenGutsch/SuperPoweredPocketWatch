@@ -323,7 +323,7 @@ dependencies:
       - if: idf_version >=5.5 && $CONFIG{LV_USE_LZ4} == True && $CONFIG{LV_USE_LZ4_INTERNAL} == False
       version: ^1.10.0
     source:
-      registry_url: https://components.espressif.com
+      registry_url: https://components.espressif.com/
       type: service
     version: 9.6.0~1
   waveshare/esp32_s3_touch_amoled_1_75c:
@@ -384,7 +384,8 @@ dependencies:
     version: 2.0.0
 direct_dependencies:
 - idf
+- lvgl/lvgl
 - waveshare/esp32_s3_touch_amoled_1_75c
-manifest_hash: d031e39f895d0284a63a9c24e1c2d3df9d80853965bbef176723e4c44761172c
+manifest_hash: 7c8e0fc7615cb8e116978e48475677db8cf15fb608808ca74bdb5f3044e0e199
 target: esp32s3
 version: 3.0.0

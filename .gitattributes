@@ -1,0 +1,3 @@
+# Raw LVGL pixel data: never touch line endings
+*.bin binary
+*.png binary

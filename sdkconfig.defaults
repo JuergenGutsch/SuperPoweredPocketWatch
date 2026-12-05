@@ -1,0 +1,20 @@
+# Settings we deliberately change from ESP-IDF defaults. `sdkconfig` is
+# generated from this file (delete sdkconfig to regenerate).
+CONFIG_IDF_TARGET="esp32s3"
+
+# Flash: the chip has 32 MB, but > 16 MB needs 32-bit addressing; 16 MB is plenty.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# 8 MB octal PSRAM (ESP32-S3R8). The BSP puts the LVGL draw buffers there.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# Full speed for smooth rendering.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_FREERTOS_HZ=1000
+
+# Let LVGL use the system heap (and therefore PSRAM) instead of a fixed pool.
+CONFIG_LV_USE_CLIB_MALLOC=y

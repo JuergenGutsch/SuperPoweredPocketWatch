@@ -16,12 +16,20 @@ FetchContent_MakeAvailable(googletest)
 set(COMPONENTS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../components)
 
 # watch_core: the same sources the firmware uses.
-add_library(watch_core ${COMPONENTS_DIR}/watch_core/src/clock_math.cpp)
+add_library(watch_core
+  ${COMPONENTS_DIR}/watch_core/src/clock_math.cpp
+  ${COMPONENTS_DIR}/watch_core/src/gear_train.cpp
+  ${COMPONENTS_DIR}/watch_core/src/build_time.cpp
+)
 target_include_directories(watch_core PUBLIC ${COMPONENTS_DIR}/watch_core/include)
 target_compile_options(watch_core PRIVATE -Wall -Wextra -Werror)
 
 enable_testing()
-add_executable(watch_core_tests watch_core/clock_math_test.cpp)
+add_executable(watch_core_tests
+  watch_core/clock_math_test.cpp
+  watch_core/gear_train_test.cpp
+  watch_core/build_time_test.cpp
+)
 target_link_libraries(watch_core_tests PRIVATE watch_core GTest::gtest_main)
 
 include(GoogleTest)

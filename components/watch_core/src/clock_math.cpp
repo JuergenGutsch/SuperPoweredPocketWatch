@@ -17,14 +17,17 @@ TimeOfDay time_of_day_from_seconds(std::int64_t seconds_since_midnight) {
     };
 }
 
-HandAngles hand_angles(const TimeOfDay& t) {
+HandAngles hand_angles(const TimeOfDay& t, int beats_per_second) {
+    const int bps = beats_per_second < 1 ? 1 : beats_per_second;
     const float seconds = static_cast<float>(t.second);
     const float minutes = static_cast<float>(t.minute) + seconds / 60.0f;
     const float hours = static_cast<float>(t.hour % 12) + minutes / 60.0f;
+    const int beat = (t.millisecond * bps) / 1000;  // whole beats elapsed in this second
+    const float ticked_seconds = seconds + static_cast<float>(beat) / static_cast<float>(bps);
     return HandAngles{
         hours * 30.0f,    // 360 / 12
         minutes * 6.0f,   // 360 / 60
-        seconds * 6.0f,
+        ticked_seconds * 6.0f,
     };
 }
 

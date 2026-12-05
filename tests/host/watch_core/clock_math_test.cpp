@@ -58,6 +58,25 @@ TEST(HandAngles, SecondHand) {
     EXPECT_FLOAT_EQ(a.minute, 4.5f);  // minute hand moves smoothly too
 }
 
+TEST(HandAngles, SecondHandIgnoresMillisecondsAtOneBeat) {
+    auto a = watch_core::hand_angles(TimeOfDay{0, 0, 45, 900}, 1);
+    EXPECT_FLOAT_EQ(a.second, 270.0f);
+}
+
+TEST(HandAngles, SecondHandTicksFiveTimesPerSecond) {
+    // 45.5 s at 5 beats/s: 2 whole beats elapsed -> 45.4 s -> 272.4 deg
+    EXPECT_FLOAT_EQ(watch_core::hand_angles(TimeOfDay{0, 0, 45, 500}, 5).second, 272.4f);
+    EXPECT_FLOAT_EQ(watch_core::hand_angles(TimeOfDay{0, 0, 45, 199}, 5).second, 270.0f);
+    EXPECT_FLOAT_EQ(watch_core::hand_angles(TimeOfDay{0, 0, 45, 200}, 5).second, 271.2f);
+    EXPECT_FLOAT_EQ(watch_core::hand_angles(TimeOfDay{0, 0, 45, 999}, 5).second, 274.8f);
+}
+
+TEST(HandAngles, MillisecondsDoNotMoveMinuteOrHourHands) {
+    auto a = watch_core::hand_angles(TimeOfDay{3, 0, 0, 999}, 5);
+    EXPECT_FLOAT_EQ(a.hour, 90.0f);
+    EXPECT_FLOAT_EQ(a.minute, 0.0f);
+}
+
 TEST(FormatTime, TwentyFourHour) {
     EXPECT_EQ(watch_core::format_time(TimeOfDay{14, 5, 0}, true), "14:05");
     EXPECT_EQ(watch_core::format_time(TimeOfDay{0, 0, 0}, true), "00:00");

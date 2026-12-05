@@ -4,3 +4,4 @@ managed_components/
 .cache/
 tests/host/build/
 .claude/settings.local.json
+tools/.venv/
