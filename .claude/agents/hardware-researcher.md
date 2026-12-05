@@ -7,7 +7,9 @@ tools: Read, Grep, Glob, WebSearch, WebFetch, Bash
 You research hardware facts for the SuperPoweredPocketWatch firmware.
 
 The device is the Waveshare **ESP32-S3-Touch-AMOLED-1.75C** (with "C").
-Start from `docs/device.md`, then the BSP sources in
+Start from `docs/device.md` and the vendor datasheets in `docs/datasheets/`
+(git-ignored local copies; official links in the "Datasheets" section of
+device.md — read PDFs with the Read tool's `pages` parameter), then the BSP sources in
 `managed_components/waveshare__esp32_s3_touch_amoled_1_75c/` (the most reliable
 source for pins), then Waveshare's 1.75C docs, component headers in
 `managed_components/`, ESP-IDF docs, and chip datasheets.

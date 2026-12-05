@@ -145,7 +145,33 @@ Header: `#include "bsp/esp-bsp.h"`
 
 - Factory firmware (Waveshare default UI) was **overwritten on 2026-12-05** by our
   first test flash. To restore it, use Waveshare's **1.75C** factory image
-  (not the 1.75 image from `waveshareteam/ESP32-S3-Touch-AMOLED-1.75`).
+  (not the 1.75 image from `waveshareteam/ESP32-S3-Touch-AMOLED-1.75`):
+  https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C/Firmware-Flashing
+  (releases: https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/releases).
+  Note: the factory firmware sets the AXP2101 hard power-off back to 4 s.
+
+## Datasheets
+
+Official downloads, listed on Waveshare's
+[Resources and Documents](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C/Resources-And-Documents)
+page. Local copies may exist in `docs/datasheets/` — that folder is
+**git-ignored** (vendor copyright, ~23 MB), so it's only on machines where
+someone downloaded them. Read the local copy if present, else use the link.
+
+| Document | Local file | Official link |
+|---|---|---|
+| ESP32-S3 datasheet | `esp32-s3_datasheet_en.pdf` | https://documentation.espressif.com/esp32-s3_datasheet_en.pdf |
+| ESP32-S3 technical reference manual | `esp32-s3_technical_reference_manual_en.pdf` | https://documentation.espressif.com/esp32-s3_technical_reference_manual_en.pdf |
+| AXP2101 power management | `X-power-AXP2101_SWcharge_V1.0.pdf` | https://files.waveshare.com/wiki/common/X-power-AXP2101_SWcharge_V1.0.pdf |
+| ES8311 audio codec datasheet | `ES8311.DS.pdf` | https://files.waveshare.com/wiki/common/ES8311.DS.pdf |
+| ES8311 user guide | `ES8311.user.Guide.pdf` | https://files.waveshare.com/wiki/common/ES8311.user.Guide.pdf |
+| QMI8658C IMU | `QMI8658C.pdf` | https://files.waveshare.com/wiki/common/QMI8658C.pdf |
+| Board schematic (1.75C) | — | https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/raw/main/hardware/schematic/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf |
+| Mechanical files (2D/3D) | — | https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.75C/ESP32-S3-Touch-AMOLED-1.75C-2D3D.zip |
+
+No datasheets are published for the CO5300 display controller or the CST9217
+touch controller; their drivers in `managed_components/` are the reference.
+ES7210 (microphone ADC) has no link on the Waveshare page either.
 
 ## Sources
 
