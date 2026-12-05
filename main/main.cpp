@@ -11,17 +11,23 @@
 
 #include <sys/time.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <vector>
 
+#include "audio.hpp"
 #include "bsp/esp-bsp.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "pmic_axp2101.hpp"
 #include "time_sync.hpp"
+#include "watch_core/audio_dsp.hpp"
 #include "watch_core/build_time.hpp"
 #include "watch_core/button_gesture.hpp"
 #include "watch_core/screen_controller.hpp"
@@ -170,6 +176,37 @@ void on_frame(lv_timer_t*) {
     }
 }
 
+// Step 1 of docs/ai-mode-plan.md: prove speaker and microphones work.
+// Plays the chime, then logs the microphone level once per second for 20 s.
+// Passed on 2026-12-05; set to true to re-check audio after hardware changes.
+constexpr bool kRunAudioSelfTest = false;
+
+void audio_selftest_task(void*) {
+    static Audio audio;
+    if (audio.begin()) {
+        const auto chime = watch_core::make_chime(Audio::kSampleRate);
+        audio.play(chime);
+        ESP_LOGI(kTag, "chime played");
+
+        std::vector<std::int16_t> block(Audio::kSampleRate / 10);  // 100 ms
+        for (int second = 1; second <= 20; ++second) {
+            double loudest_rms = -200.0;
+            double peak = -200.0;
+            for (int i = 0; i < 10; ++i) {
+                if (!audio.record(block)) {
+                    ESP_LOGW(kTag, "mic read failed");
+                    break;
+                }
+                const auto lvl = watch_core::measure_level(block);
+                loudest_rms = std::max(loudest_rms, lvl.rms_dbfs);
+                peak = std::max(peak, lvl.peak_dbfs);
+            }
+            ESP_LOGI(kTag, "mic %2d s: loudest 100 ms %6.1f dBFS, peak %6.1f dBFS", second, loudest_rms, peak);
+        }
+    }
+    vTaskDelete(nullptr);
+}
+
 }  // namespace
 
 // ESP-IDF calls app_main() after boot. extern "C" because the framework is C.
@@ -205,4 +242,7 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, "watch face running");
 
     time_sync::start();
+    if (kRunAudioSelfTest) {
+        xTaskCreate(audio_selftest_task, "audio_test", 4096, nullptr, 4, nullptr);
+    }
 }

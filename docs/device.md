@@ -76,6 +76,18 @@ Microphones: dual mic array via ES7210 (echo-cancellation reference wired).
 I2S [BSP]: MCLK GPIO16, SCLK GPIO9, LRCK GPIO45, DOUT GPIO8, DIN GPIO10.
 BSP API: `bsp_audio_init()`, `bsp_audio_codec_speaker_init()`, `bsp_audio_codec_microphone_init()`.
 
+[verified on device, 2026-12-05, `main/audio.cpp`]:
+- Speaker and mics share one I2S port in full duplex (the driver switches RX
+  to slave), so **both use the same sample rate**. BSP default is 22.05 kHz;
+  we pass our own config: 16 kHz, 16-bit, mono. Both codecs run as I2S slaves.
+- ES7210 enables MIC1 + MIC2; the codec layer reports the record side as
+  2 channels, mono slot mask 0x1 is what we read.
+- Speaker volume 60 % is comfortable; the chime is clearly audible.
+- Mic at 30 dB gain: quiet room ≈ −72 dBFS (RMS per 100 ms), speech nearby
+  ≈ −60 dBFS, clap ≈ −34 dBFS, the speaker's own chime ≈ −13 dBFS (mics hear
+  the speaker strongly → echo cancellation matters). Speech is fairly quiet;
+  gain may need tuning for the wake word.
+
 ## Buttons, power, other
 
 - Buttons [schematic 1.75C p.1]: BOOT = Key1 on **GPIO0** (active low, 10k
