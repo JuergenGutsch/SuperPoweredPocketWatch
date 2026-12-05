@@ -146,7 +146,8 @@ BSP API: `bsp_audio_init()`, `bsp_audio_codec_speaker_init()`, `bsp_audio_codec_
   separately.
 - LCD_TE = GPIO13; AXP PWROK drives ESP32 CHIP_PU [schematic]. Not used by the BSP.
 - Touch wakes the screen through LVGL's inactivity timer [verified on device].
-- Wi-Fi: 2.4 GHz only. Our network is on channel 11 [measured].
+- Wi-Fi: 2.4 GHz only. Our network is on channel 11 [measured]. Connect from
+  radio-off takes ~2.4 s [measured 2026-12-05].
 - Battery: 3.7 V Li-ion via MX1.25 connector, charged by AXP2101.
 - IMU QMI8658 present, but BSP reports `BSP_CAPS_IMU 0` (no driver in BSP).
 - No microSD in the 1.75C BSP (`BSP_CAPS_SDCARD 0`).

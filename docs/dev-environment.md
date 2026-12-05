@@ -69,7 +69,8 @@ CMakeLists.txt            ESP-IDF project "SuperPoweredPocketWatch"
 main/                     firmware entry point (app_main) + hardware wiring:
                           display (own LVGL/panel setup), audio (I2S + codecs, TDM),
                           wake_word (ESP-SR "Hey Nova"), voice_session (AI mode,
-                          parrot for now), time_sync, pmic_axp2101
+                          parrot for now), wifi_link (Wi-Fi on demand),
+                          time_sync, pmic_axp2101
   idf_component.yml       managed dependencies (Waveshare BSP, ...)
 components/
   watch_core/             hardware-independent C++ logic (NO ESP-IDF headers)

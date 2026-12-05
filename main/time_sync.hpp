@@ -1,16 +1,13 @@
 #pragma once
 
-// Background Wi-Fi time sync: connects, sets the system clock via SNTP, then
-// turns Wi-Fi off again to save power. Repeats periodically.
-// Credentials come from main/wifi_secrets.h (git-ignored); without that file
-// time sync is disabled.
+// Background time sync: asks wifi_link for Wi-Fi, sets the system clock via
+// SNTP, then gives Wi-Fi back (the radio goes off when nobody else needs
+// it). Repeats every 6 hours (10 minutes after a failure).
+// Needs wifi_link::start() first; without Wi-Fi credentials it does nothing.
 
 namespace time_sync {
 
 // Starts the background task. Call once.
 void start();
-
-// True if Wi-Fi credentials were compiled in.
-bool configured();
 
 }  // namespace time_sync

@@ -34,6 +34,7 @@
 #include "time_sync.hpp"
 #include "voice_session.hpp"
 #include "wake_word.hpp"
+#include "wifi_link.hpp"
 #include "watch_core/audio_dsp.hpp"
 #include "watch_core/build_time.hpp"
 #include "watch_core/button_gesture.hpp"
@@ -326,6 +327,7 @@ extern "C" void app_main(void) {
     bsp_display_unlock();
     ESP_LOGI(kTag, "watch face running");
 
+    wifi_link::start();  // radio stays off until someone requests it
     time_sync::start();
     start_voice();
 }

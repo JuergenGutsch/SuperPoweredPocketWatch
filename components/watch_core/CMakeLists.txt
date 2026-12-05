@@ -11,4 +11,5 @@ idf_component_register(SRCS "src/clock_math.cpp"
                             "src/audio_dsp.cpp"
                             "src/conversation.cpp"
                             "src/ai_visuals.cpp"
+                            "src/wifi_demand.cpp"
                        INCLUDE_DIRS "include")

@@ -82,8 +82,9 @@ seconds, or the watch switches off completely.
 ### Time and Wi-Fi
 
 - The watch sets itself to the **exact time over Wi-Fi**: right after it
-  starts, and then every 6 hours. Wi-Fi is only switched on for those few
-  seconds, to save battery.
+  starts, and then every 6 hours. Wi-Fi is only switched on when needed (for
+  the time, or while you talk to Nova) and goes off again about 30 seconds
+  later, to save battery.
 - It uses **Central European Time** and switches between summer and winter
   time automatically.
 - It only knows the Wi-Fi network it was set up with (2.4 GHz networks only).

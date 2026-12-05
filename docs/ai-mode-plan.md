@@ -89,10 +89,19 @@ speaking, it returns to the clock.
   ~40 KB. Plan: mbedTLS buffers in PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`),
   smaller I2S DMA buffers.
 
-### 3. Wi-Fi on demand
-- Refactor `time_sync` Wi-Fi handling into a shared "Wi-Fi when needed"
-  service (time sync and AI both request it; off when nobody needs it).
-- Record speech into a buffer while Wi-Fi connects (2–5 s).
+### 3. Wi-Fi on demand — *done, 2026-12-05*
+- `watch_core::WifiDemand` (pure, tested): clients (TimeSync, Assistant)
+  request/release Wi-Fi; radio on while anyone needs it + 30 s linger.
+- `main/wifi_link.cpp` owns the radio (service task, 250 ms): start/stop,
+  auto-reconnect, network scan diagnosis after 20 s without connection.
+  `time_sync` only requests/releases; "Hey Nova" requests it for the whole
+  conversation, so the link is up while the user speaks.
+- Recording while connecting: the utterance is recorded locally anyway
+  (16 s buffer), so nothing is lost during the ~2.4 s connect.
+- **Verified on device:** connect 2.4 s; a "Hey Nova" within the linger
+  reuses the connection; radio off exactly 30 s after the conversation ends;
+  no "falling behind" of the mic feed while connected; ~39 KB internal RAM
+  free while connected (Wi-Fi idle — TLS streaming in step 4 needs more).
 
 ### 4. Deepgram Voice Agent connection
 - Verify current API details first: endpoint, settings message, audio

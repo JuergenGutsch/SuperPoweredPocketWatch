@@ -8,6 +8,7 @@
 #include "esp_timer.h"
 #include "watch_core/ai_visuals.hpp"
 #include "watch_core/audio_dsp.hpp"
+#include "wifi_link.hpp"
 
 namespace {
 constexpr const char* kTag = "voice";
@@ -77,6 +78,7 @@ void VoiceSession::cancel() {
 
 void VoiceSession::finish_conversation() {
     wake_->set_wake_word_active(true);
+    wifi_link::release(watch_core::WifiClient::Assistant);  // radio off ~30 s later
 }
 
 void VoiceSession::recent_output(std::array<std::int16_t, kScopeSamples>& out) const {
@@ -115,6 +117,7 @@ void VoiceSession::on_voice_frame(std::uint32_t now, std::span<const std::int16_
     using watch_core::ConversationEvent;
     if (woke) {
         ESP_LOGI(kTag, "conversation started");
+        wifi_link::request(watch_core::WifiClient::Assistant);  // connect while the user talks
         wake_->set_wake_word_active(false);
         abort_playback_ = false;
         xTaskNotify(player_, kPlayChime, eSetValueWithOverwrite);

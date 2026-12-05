@@ -28,6 +28,7 @@ add_library(watch_core
   ${COMPONENTS_DIR}/watch_core/src/audio_dsp.cpp
   ${COMPONENTS_DIR}/watch_core/src/conversation.cpp
   ${COMPONENTS_DIR}/watch_core/src/ai_visuals.cpp
+  ${COMPONENTS_DIR}/watch_core/src/wifi_demand.cpp
 )
 target_include_directories(watch_core PUBLIC ${COMPONENTS_DIR}/watch_core/include)
 target_compile_options(watch_core PRIVATE -Wall -Wextra -Werror)
@@ -45,6 +46,7 @@ add_executable(watch_core_tests
   watch_core/audio_dsp_test.cpp
   watch_core/conversation_test.cpp
   watch_core/ai_visuals_test.cpp
+  watch_core/wifi_demand_test.cpp
 )
 target_link_libraries(watch_core_tests PRIVATE watch_core GTest::gtest_main)
 
