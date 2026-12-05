@@ -22,6 +22,9 @@ add_library(watch_core
   ${COMPONENTS_DIR}/watch_core/src/build_time.cpp
   ${COMPONENTS_DIR}/watch_core/src/civil_time.cpp
   ${COMPONENTS_DIR}/watch_core/src/display_policy.cpp
+  ${COMPONENTS_DIR}/watch_core/src/button_gesture.cpp
+  ${COMPONENTS_DIR}/watch_core/src/screen_controller.cpp
+  ${COMPONENTS_DIR}/watch_core/src/axp2101_regs.cpp
 )
 target_include_directories(watch_core PUBLIC ${COMPONENTS_DIR}/watch_core/include)
 target_compile_options(watch_core PRIVATE -Wall -Wextra -Werror)
@@ -33,6 +36,9 @@ add_executable(watch_core_tests
   watch_core/build_time_test.cpp
   watch_core/civil_time_test.cpp
   watch_core/display_policy_test.cpp
+  watch_core/button_gesture_test.cpp
+  watch_core/screen_controller_test.cpp
+  watch_core/axp2101_regs_test.cpp
 )
 target_link_libraries(watch_core_tests PRIVATE watch_core GTest::gtest_main)
 

@@ -5,4 +5,7 @@ idf_component_register(SRCS "src/clock_math.cpp"
                             "src/build_time.cpp"
                             "src/civil_time.cpp"
                             "src/display_policy.cpp"
+                            "src/button_gesture.cpp"
+                            "src/screen_controller.cpp"
+                            "src/axp2101_regs.cpp"
                        INCLUDE_DIRS "include")

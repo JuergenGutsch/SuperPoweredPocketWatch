@@ -78,15 +78,58 @@ BSP API: `bsp_audio_init()`, `bsp_audio_codec_speaker_init()`, `bsp_audio_codec_
 
 ## Buttons, power, other
 
-- Buttons: BOOT (GPIO0, active low, also selects download mode at reset) and
-  PWR (via AXP2101 — not used yet; it can power the board off). The BSP reports
-  `BSP_CAPS_BUTTONS 0` — button handling is our job. BOOT wakes the screen
-  [verified on device].
+- Buttons [schematic 1.75C p.1]: BOOT = Key1 on **GPIO0** (active low, 10k
+  pull-up; also download mode at reset) — currently unused by the firmware.
+  PWR = Key2 → AXP2101 PWRON (pin 30) **and**, through BSS138 T1, **GPIO3**
+  (net SYS_OUT, 10k pull-up). GPIO3 reads **0 released, 1 pressed**
+  [measured]. Don't enable internal pulls on GPIO3. GPIO3 is a strapping pin
+  (JTAG select, ignored unless the eFuse is burned) and an RTC GPIO (can wake
+  from sleep). `BSP_CAPS_BUTTONS 0` — button handling is our job.
+- PWR behaviour [verified on device]: short press toggles the screen; 4 s hold
+  toggles pocket mode (screen off, touch + short presses ignored, clock keeps
+  running). Firmware ignores PWR until it is released once after boot.
+- AXP2101 IRQ pin is **not** connected to the ESP32 [schematic]; PWR events
+  come from GPIO3 instead.
+- PWR hardware power-off: holding PWR for OFFLEVEL powers the board off in
+  hardware. Our unit had 6 s (0x27=0x14); the firmware sets **10 s** at boot as
+  an emergency escape (must stay > 4 s pocket-mode hold). Waveshare's factory
+  firmware uses 4 s. These AXP registers reset only when battery **and** USB
+  are removed, so values from earlier firmware persist.
+- Rails: DCDC1 = 3.3 V system (ESP32, display, touch, codecs); ALDO1 = 3.3 V
+  microphones [Waveshare power_manager.c]. Display/touch can't be unpowered
+  separately.
+- LCD_TE = GPIO13; AXP PWROK drives ESP32 CHIP_PU [schematic]. Not used by the BSP.
 - Touch wakes the screen through LVGL's inactivity timer [verified on device].
 - Wi-Fi: 2.4 GHz only. Our network is on channel 11 [measured].
 - Battery: 3.7 V Li-ion via MX1.25 connector, charged by AXP2101.
 - IMU QMI8658 present, but BSP reports `BSP_CAPS_IMU 0` (no driver in BSP).
 - No microSD in the 1.75C BSP (`BSP_CAPS_SDCARD 0`).
+
+## AXP2101 power key registers (I2C 0x34) [AXP2101 datasheet §6.13; XPowersLib]
+
+| Reg | Bits | Meaning |
+|---|---|---|
+| 0x10 | b0 | write 1 = software power-off (b1 = restart, b2 = PWRON 16 s hard-off, default 0) |
+| 0x20 | b0..b4 | power-on source: b0 PWR key, b1 IRQ pin, b2 USB plugged in, b3 battery charged, b4 battery inserted |
+| 0x21 | b0..b7 | last power-off source: b0 PWR held > OFFLEVEL, b1 software, b3 VSYS low, … |
+| 0x22 | b1 | PWR held > OFFLEVEL powers off (our unit: 1) ; b0: 0 = off, 1 = restart |
+| 0x27 | [5:4] | long-press IRQ time 1/1.5/2/2.5 s |
+| 0x27 | [3:2] | hard power-off hold 4/6/8/10 s (we set 10 s) |
+| 0x27 | [1:0] | power-on hold 128 ms/512 ms/1 s/2 s |
+| 0x41 / 0x49 | b3/b2/b1/b0 | IRQ enable / status: short, long, negative edge, positive edge (status: write 1 to clear) |
+
+Bit-field helpers: `watch_core/axp2101_regs.hpp`; driver: `main/pmic_axp2101.cpp`.
+Don't copy Waveshare's full AXP init (it changes rails and charging).
+
+## Display / touch power saving (not used yet)
+
+- CO5300: `esp_lcd_panel_disp_on_off()` (0x28/0x29) and `esp_lcd_panel_disp_sleep()`
+  (sleep-in + deep standby; wake = reset + full re-init ≈ 1.2 s, brightness
+  resets) work with esp_lcd_co5300 2.2.0 — but the BSP keeps the panel handle
+  private, so today we can only use `bsp_display_brightness_set(0)`.
+- CST9217 touch driver has no sleep support; SensorLib writes {0xD1,0x05} to
+  0x5A to sleep, wake via reset GPIO2 [library only, unverified]. A sleeping
+  touch controller can't wake the screen.
 
 ## BSP API cheat sheet
 
@@ -110,3 +153,7 @@ Header: `#include "bsp/esp-bsp.h"`
 - https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C
 - https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75 (sibling 1.75 board)
 - https://circuitpython.org/board/waveshare_esp32_s3_amoled_175c/
+- 1.75C schematic: https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/raw/main/hardware/schematic/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf
+- 1.75C demos + factory firmware: https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C
+- AXP2101 datasheet: https://files.waveshare.com/wiki/common/X-power-AXP2101_SWcharge_V1.0.pdf
+- Waveshare board pack (1.75C power_manager.c): https://github.com/waveshareteam/waveshare_boards

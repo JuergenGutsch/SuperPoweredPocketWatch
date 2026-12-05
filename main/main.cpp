@@ -4,8 +4,10 @@
 // otherwise build time) -> display + watch face -> background Wi-Fi time sync.
 // The board has no battery-backed RTC chip, so after power loss the clock is
 // only exact again after the first Wi-Fi sync.
-// The screen turns off after inactivity and wakes on touch or the BOOT
-// button; it is dimmer at night.
+//
+// PWR button (GPIO3): short press toggles the screen, 4 s hold toggles pocket
+// mode (screen off, touch and short presses ignored, clock keeps running).
+// Touch wakes the screen; it turns off after inactivity and is dimmer at night.
 
 #include <sys/time.h>
 
@@ -18,9 +20,11 @@
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
+#include "pmic_axp2101.hpp"
 #include "time_sync.hpp"
 #include "watch_core/build_time.hpp"
-#include "watch_core/display_policy.hpp"
+#include "watch_core/button_gesture.hpp"
+#include "watch_core/screen_controller.hpp"
 #include "watch_face/watch_face.hpp"
 
 extern "C" const char* firmware_build_date();
@@ -36,13 +40,25 @@ constexpr const char* kTimeZone = "CET-1CEST,M3.5.0,M10.5.0/3";
 // Anything earlier means the clock was never set since power-up.
 constexpr std::time_t kClockValidAfter = 1735689600;  // 2025-01-01
 
-constexpr std::uint32_t kFrameMs = 40;              // 25x/s; hands tick 5x/s
-constexpr gpio_num_t kBootButton = GPIO_NUM_0;      // active low
+constexpr std::uint32_t kFrameMs = 40;  // 25x/s; hands tick 5x/s
 
+// PWR key: AXP2101 PWRON, mirrored to GPIO3 through a transistor with an
+// external pull-up. Per schematic the pin reads HIGH while pressed.
+constexpr gpio_num_t kPwrButton = GPIO_NUM_3;
+constexpr int kPwrPressedLevel = 1;
+
+// Hardware power-off when PWR is held this long (emergency escape if the
+// firmware hangs). Must be longer than the 4 s pocket-mode hold.
+constexpr int kHardPowerOffHoldSeconds = 10;
+
+Axp2101 g_pmic;
 watch_face::WatchFace* g_face = nullptr;
-const watch_core::DisplayPolicy g_policy{};
-watch_core::DisplayState g_display{true, -1};       // -1 forces the first update
-int g_pending_brightness = -1;                      // applied one frame after a redraw
+watch_core::ScreenController g_screen;
+watch_core::ButtonGestureDetector g_pwr;
+bool g_pwr_armed = false;                      // ignore PWR until released once after boot
+bool g_pwr_down = false;
+watch_core::DisplayState g_display{true, -1};  // -1 forces the first update
+int g_pending_brightness = -1;                 // applied one frame after a redraw
 
 void set_clock(std::time_t unix_seconds, const char* source) {
     const timeval tv{unix_seconds, 0};
@@ -83,12 +99,32 @@ void scan_i2c(i2c_master_bus_handle_t bus) {
     ESP_LOGI(kTag, "I2C devices:%s", len ? found : " none");
 }
 
-void init_boot_button() {
+void init_pwr_button() {
     gpio_config_t cfg{};
-    cfg.pin_bit_mask = 1ULL << kBootButton;
-    cfg.mode = GPIO_MODE_INPUT;
-    cfg.pull_up_en = GPIO_PULLUP_ENABLE;
+    cfg.pin_bit_mask = 1ULL << kPwrButton;
+    cfg.mode = GPIO_MODE_INPUT;  // external pull-up + transistor drive it; no internal pulls
     gpio_config(&cfg);
+    ESP_LOGI(kTag, "PWR button level at boot: %d", gpio_get_level(kPwrButton));
+}
+
+// Reads GPIO3 and turns its edges into short/long presses.
+watch_core::ButtonGesture poll_pwr(std::uint32_t now_ms) {
+    const bool down = gpio_get_level(kPwrButton) == kPwrPressedLevel;
+    if (!g_pwr_armed) {
+        // Someone may still be holding PWR from powering the board on.
+        g_pwr_armed = !down;
+        return watch_core::ButtonGesture::None;
+    }
+    watch_core::ButtonGesture g;
+    if (down && !g_pwr_down) {
+        g = g_pwr.pressed(now_ms);
+    } else if (!down && g_pwr_down) {
+        g = g_pwr.released(now_ms);
+    } else {
+        g = g_pwr.tick(now_ms);
+    }
+    g_pwr_down = down;
+    return g;
 }
 
 watch_core::TimeOfDay now() {
@@ -101,17 +137,24 @@ watch_core::TimeOfDay now() {
 
 // Runs inside the LVGL task, so no display lock is needed here.
 void on_frame(lv_timer_t*) {
-    if (gpio_get_level(kBootButton) == 0) {
-        lv_display_trigger_activity(nullptr);  // touches do this automatically
-    }
+    const std::uint32_t now_ms = lv_tick_get();
     const auto t = now();
+
+    const auto gesture = poll_pwr(now_ms);
+    if (gesture != watch_core::ButtonGesture::None) {
+        ESP_LOGI(kTag, "PWR %s press", gesture == watch_core::ButtonGesture::LongPress ? "long" : "short");
+    }
+    const bool was_pocket = g_screen.pocket_mode();
+    const std::uint32_t last_touch_ms = now_ms - lv_display_get_inactive_time(nullptr);
+    const auto wanted = g_screen.update(now_ms, last_touch_ms, t.hour, gesture);
+    if (g_screen.pocket_mode() != was_pocket) {
+        ESP_LOGI(kTag, "pocket mode %s", g_screen.pocket_mode() ? "ON" : "off");
+    }
 
     if (g_pending_brightness >= 0) {  // the fresh frame has been drawn by now
         bsp_display_brightness_set(g_pending_brightness);
         g_pending_brightness = -1;
     }
-
-    const auto wanted = g_policy.evaluate(lv_display_get_inactive_time(nullptr), t.hour);
     if (wanted != g_display) {
         if (wanted.on && !g_display.on) {
             g_face->show(t);  // redraw first, light up on the next frame
@@ -136,9 +179,14 @@ extern "C" void app_main(void) {
     setenv("TZ", kTimeZone, 1);
     tzset();
 
-    scan_i2c(bsp_i2c_get_handle());
+    i2c_master_bus_handle_t bus = bsp_i2c_get_handle();
+    scan_i2c(bus);
+    if (g_pmic.begin(bus)) {
+        g_pmic.log_status();
+        g_pmic.set_hard_power_off_hold(kHardPowerOffHoldSeconds);
+    }
     init_clock();
-    init_boot_button();
+    init_pwr_button();
 
     lv_display_t* display = bsp_display_start();
     if (display == nullptr) {
@@ -150,6 +198,7 @@ extern "C" void app_main(void) {
     bsp_display_lock(UINT32_MAX);
     static watch_face::WatchFace face(lv_screen_active());
     g_face = &face;
+    g_screen = watch_core::ScreenController({}, lv_tick_get());
     face.show(now());
     lv_timer_create(on_frame, kFrameMs, nullptr);
     bsp_display_unlock();
