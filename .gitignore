@@ -7,6 +7,7 @@ tests/host/build/
 tools/.venv/
 # Wi-Fi credentials, baked into the firmware at compile time (never commit)
 main/wifi_secrets.h
+main/ai_secrets.h
 # Vendor datasheets: local reference copies only (copyright, size); links in docs/device.md
 docs/datasheets/
 

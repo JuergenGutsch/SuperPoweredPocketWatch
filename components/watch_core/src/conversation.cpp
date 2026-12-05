@@ -6,27 +6,49 @@ void Conversation::wake(std::uint32_t now_ms) {
     if (state_ != AiState::Off) {
         return;
     }
+    started_ = now_ms;
+    listen(now_ms);
+}
+
+void Conversation::listen(std::uint32_t now_ms) {
     state_ = AiState::Listening;
     in_utterance_ = false;
     last_activity_ = now_ms;
 }
 
 ConversationEvent Conversation::audio_frame(std::uint32_t now_ms, bool speech) {
+    if (state_ == AiState::Off) {
+        return ConversationEvent::None;
+    }
+    if (reached(now_ms, started_, timing_.max_conversation_ms)) {
+        cancel();
+        return ConversationEvent::Ended;
+    }
+
     switch (state_) {
         case AiState::Off:
-        case AiState::Talking:  // half duplex: we don't listen while Nova talks
+        case AiState::Talking:  // Nova talks; an interruption is reported via barge_in()
             return ConversationEvent::None;
 
         case AiState::Thinking:
             if (reached(now_ms, thinking_since_, timing_.reply_timeout_ms)) {
-                state_ = AiState::Listening;
-                last_activity_ = now_ms;
+                listen(now_ms);
                 return ConversationEvent::ReplyTimedOut;
             }
             return ConversationEvent::None;
 
         case AiState::Listening:
             break;
+    }
+
+    if (!timing_.local_turn_detection) {
+        if (speech) {
+            last_activity_ = now_ms;  // the user is talking: keep the conversation alive
+        } else if (reached(now_ms, last_activity_, timing_.idle_timeout_ms)) {
+            state_ = AiState::Off;
+            return ConversationEvent::Ended;
+        }
+        return ConversationEvent::None;
     }
 
     if (!in_utterance_) {
@@ -62,18 +84,33 @@ ConversationEvent Conversation::audio_frame(std::uint32_t now_ms, bool speech) {
     return ConversationEvent::UtteranceFinished;
 }
 
+void Conversation::user_turn_finished(std::uint32_t now_ms) {
+    if (state_ == AiState::Listening) {
+        state_ = AiState::Thinking;
+        thinking_since_ = now_ms;
+        last_activity_ = now_ms;
+    }
+}
+
 void Conversation::reply_started(std::uint32_t now_ms) {
-    if (state_ == AiState::Thinking) {
+    // From Listening too: the server may answer before we saw the end of the
+    // turn (or speak a greeting).
+    if (state_ == AiState::Thinking || state_ == AiState::Listening) {
         state_ = AiState::Talking;
+        in_utterance_ = false;
         last_activity_ = now_ms;
     }
 }
 
 void Conversation::reply_finished(std::uint32_t now_ms) {
     if (state_ == AiState::Talking) {
-        state_ = AiState::Listening;
-        in_utterance_ = false;
-        last_activity_ = now_ms;
+        listen(now_ms);
+    }
+}
+
+void Conversation::barge_in(std::uint32_t now_ms) {
+    if (state_ == AiState::Talking) {
+        listen(now_ms);
     }
 }
 

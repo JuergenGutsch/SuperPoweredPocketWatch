@@ -13,6 +13,11 @@ $activate = 'C:\Espressif\tools\Microsoft.v6.1.1.PowerShell_profile.ps1'
 if (-not (Test-Path $activate)) { throw "ESP-IDF activation script not found: $activate (see docs/dev-environment.md)" }
 . $activate *> $null
 
+# No ccache: it misses files that appear later (main/wifi_secrets.h and
+# main/ai_secrets.h are detected with __has_include) and then serves a stale
+# object built without them. Incremental builds stay fast through ninja.
+$env:IDF_CCACHE_ENABLE = '0'
+
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     idf.py @args

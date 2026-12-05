@@ -90,11 +90,7 @@ void AiFace::show(watch_core::AiState state, std::uint32_t now_ms, std::span<con
     if (opa != lamp_opa_) {
         lv_obj_set_style_image_opa(lamp_, static_cast<lv_opa_t>(opa), 0);
         if ((opa == 0) != (lamp_opa_ == 0)) {
-            if (opa == 0) {
-                lv_obj_add_flag(lamp_, LV_OBJ_FLAG_HIDDEN);
-            } else {
-                lv_obj_remove_flag(lamp_, LV_OBJ_FLAG_HIDDEN);
-            }
+            lv_obj_set_hidden(lamp_, opa == 0);
         }
         lamp_opa_ = opa;
     }

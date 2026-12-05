@@ -12,4 +12,5 @@ idf_component_register(SRCS "src/clock_math.cpp"
                             "src/conversation.cpp"
                             "src/ai_visuals.cpp"
                             "src/wifi_demand.cpp"
+                            "src/deepgram_protocol.cpp"
                        INCLUDE_DIRS "include")

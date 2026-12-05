@@ -10,3 +10,4 @@ dependencies:
   # CO5300 panel driver, used directly by main/display.cpp (the BSP pulls it in
   # too, but privately).
   espressif/esp_lcd_co5300: '*'
+  espressif/esp_websocket_client: ^1

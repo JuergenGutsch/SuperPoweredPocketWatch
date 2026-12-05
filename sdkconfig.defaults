@@ -24,3 +24,17 @@ CONFIG_LV_USE_CLIB_MALLOC=y
 
 # Wake word "Hey Nova" (ESP-SR WakeNet10), stored in the "model" partition
 CONFIG_SR_WN_WN10_HEYNOVA=y
+
+# TLS (mbedTLS) buffers in PSRAM: an encrypted connection needs ~40 KB, more
+# than the internal RAM left once audio and the wake word run (AI plan step 4).
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+
+# Small allocations (> 1 KB) go to PSRAM instead of internal RAM (default:
+# up to 16 KB stay internal). Drivers that need internal/DMA memory ask for
+# it explicitly. Frees internal RAM for task stacks (WebSocket client).
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024
+
+# WebSocket client: separate lock for sending, so the microphone upload isn't
+# blocked while Nova's voice is being received (else: "Could not lock
+# ws-client within 1000 timeout" and lost audio).
+CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK=y

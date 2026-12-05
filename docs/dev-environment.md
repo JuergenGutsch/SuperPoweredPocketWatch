@@ -35,6 +35,13 @@ Run from the repo root in PowerShell.
 `idf.py monitor` and `menuconfig` need a real terminal (TTY); agents can't use
 them — use `tools/monitor.py` and config files instead.
 
+### Deepgram API key
+
+Nova's AI uses the Deepgram Voice Agent. The key is compiled in from
+`main/ai_secrets.h` (git-ignored, template `main/ai_secrets.example.h`);
+never commit, print or log it. Without the file Nova is a parrot. Billing is
+per minute of open connection (only during a conversation).
+
 ### Wi-Fi credentials
 
 Wi-Fi SSID/password are compiled in from `main/wifi_secrets.h`, which is
@@ -101,6 +108,11 @@ docs/                     device.md, dev-environment.md
 - ESP-IDF entry points called by C code need `extern "C"`.
 
 ## Gotchas
+
+- **ccache disabled** in `tools/idf.ps1` (`IDF_CCACHE_ENABLE=0`): ccache misses
+  secrets headers that appear later (`__has_include`) and serves a stale
+  object without them. The VS Code extension may still use ccache: after
+  creating `main/wifi_secrets.h` or `main/ai_secrets.h` there, run `fullclean`.
 
 - **Component download "corrupted"**: transient. Delete `managed_components/`
   and `dependencies.lock`, then build again.

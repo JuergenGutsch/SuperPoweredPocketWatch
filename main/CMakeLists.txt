@@ -7,9 +7,11 @@ idf_component_register(SRCS "main.cpp"
                             "display.cpp"
                             "voice_session.cpp"
                             "wifi_link.cpp"
+                            "deepgram_agent.cpp"
+                            "ai_smoke_test.cpp"
                        PRIV_REQUIRES watch_core watch_face
                                      esp_driver_gpio esp_driver_i2c esp_driver_i2s esp_driver_spi esp_lcd
-                                     esp_wifi esp_netif esp_event nvs_flash esp_timer
+                                     esp_wifi esp_netif esp_event nvs_flash esp_timer mbedtls
                        INCLUDE_DIRS "")
 
 # Touch build_time.cpp on every build so __DATE__/__TIME__ are always fresh

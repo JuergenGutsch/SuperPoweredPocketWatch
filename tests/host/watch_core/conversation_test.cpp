@@ -121,3 +121,87 @@ TEST(Conversation, WorksAcrossClockWrap) {
     EXPECT_EQ(c.audio_frame(start + 19000, false), ConversationEvent::None);
     EXPECT_EQ(c.audio_frame(start + 20000, false), ConversationEvent::Ended);
 }
+
+// ---- remote turn detection (Deepgram decides when the user is done) ----
+
+namespace {
+Conversation remote() {
+    ConversationTiming t;
+    t.local_turn_detection = false;
+    return Conversation(t);
+}
+}  // namespace
+
+TEST(ConversationRemote, ServerDrivenTurn) {
+    auto c = remote();
+    c.wake(0);
+    EXPECT_EQ(feed(c, 0, 3000, true), ConversationEvent::None);   // no local utterance events
+    EXPECT_FALSE(c.recording());
+    EXPECT_EQ(feed(c, 3000, 6000, false), ConversationEvent::None);  // silence alone doesn't end the turn
+    EXPECT_EQ(c.state(), AiState::Listening);
+    c.user_turn_finished(6000);
+    EXPECT_EQ(c.state(), AiState::Thinking);
+    c.reply_started(7000);
+    EXPECT_EQ(c.state(), AiState::Talking);
+    c.reply_finished(12000);
+    EXPECT_EQ(c.state(), AiState::Listening);
+}
+
+TEST(ConversationRemote, SpeechKeepsItAliveThenQuietEnds) {
+    auto c = remote();
+    c.wake(0);
+    EXPECT_EQ(feed(c, 0, 15000, false), ConversationEvent::None);
+    EXPECT_EQ(c.audio_frame(15000, true), ConversationEvent::None);  // user speaks at 15 s
+    EXPECT_EQ(feed(c, 15032, 34990, false), ConversationEvent::None);
+    EXPECT_EQ(c.audio_frame(35000, false), ConversationEvent::Ended);
+}
+
+TEST(ConversationRemote, BargeInStopsNova) {
+    auto c = remote();
+    c.wake(0);
+    c.user_turn_finished(1000);
+    c.reply_started(2000);
+    c.barge_in(3000);
+    EXPECT_EQ(c.state(), AiState::Listening);
+    c.barge_in(3100);  // only from Talking
+    EXPECT_EQ(c.state(), AiState::Listening);
+}
+
+TEST(ConversationRemote, ReplyMayStartWhileListening) {
+    auto c = remote();
+    c.wake(0);
+    c.reply_started(500);  // e.g. the server answers before we saw the turn end
+    EXPECT_EQ(c.state(), AiState::Talking);
+}
+
+TEST(ConversationRemote, UserTurnFinishedOnlyWhileListening) {
+    auto c = remote();
+    c.user_turn_finished(0);  // Off: ignored
+    EXPECT_EQ(c.state(), AiState::Off);
+}
+
+TEST(Conversation, HardTimeLimit) {
+    ConversationTiming t;
+    t.local_turn_detection = false;
+    t.max_conversation_ms = 60000;
+    Conversation c(t);
+    c.wake(0);
+    // keep talking the whole time: only the hard limit ends it
+    EXPECT_EQ(feed(c, 0, 59990, true), ConversationEvent::None);
+    EXPECT_EQ(c.audio_frame(60000, true), ConversationEvent::Ended);
+    EXPECT_EQ(c.state(), AiState::Off);
+}
+
+TEST(Conversation, HardTimeLimitAlsoWhileTalking) {
+    ConversationTiming t;
+    t.max_conversation_ms = 10000;
+    Conversation c(t);
+    c.wake(0);
+    c.audio_frame(0, true);
+    feed(c, 32, 600, true);
+    feed(c, 600, 2000, false);
+    c.reply_started(2000);
+    ASSERT_EQ(c.state(), AiState::Talking);
+    EXPECT_EQ(c.audio_frame(10000, false), ConversationEvent::Ended);
+    EXPECT_EQ(c.state(), AiState::Off);
+}

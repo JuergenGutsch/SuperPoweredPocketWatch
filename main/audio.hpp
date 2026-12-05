@@ -20,6 +20,9 @@
 class Audio {
 public:
     static constexpr int kSampleRate = 16000;
+    // Speaker volume is 80 % (-10 dB). The chime was tuned at 60 % (-20 dB) with
+    // amplitude 0.5; 0.16 keeps it at the same loudness (-10 dB).
+    static constexpr double kChimeAmplitude = 0.16;
     static constexpr int kInputChannels = 4;
 
     // Sets up I2S and both codecs and opens them. Call once.

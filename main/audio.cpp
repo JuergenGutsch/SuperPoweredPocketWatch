@@ -12,7 +12,7 @@
 
 namespace {
 constexpr const char* kTag = "audio";
-constexpr int kDefaultVolume = 60;       // percent
+constexpr int kDefaultVolume = 80;       // percent: 0..100 % = -50..0 dB, so 80 % = -10 dB
 constexpr float kMicGainDb = 30.0f;      // ES7210 analog gain
 constexpr std::size_t kPlayChunk = 256;  // mono samples per write
 constexpr int kI2sPort = CONFIG_BSP_I2S_NUM;

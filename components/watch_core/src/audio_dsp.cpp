@@ -38,11 +38,11 @@ void append_silence(std::vector<std::int16_t>& out, int sample_rate, int duratio
     out.insert(out.end(), static_cast<std::size_t>(sample_rate * duration_ms / 1000), 0);
 }
 
-std::vector<std::int16_t> make_chime(int sample_rate) {
+std::vector<std::int16_t> make_chime(int sample_rate, double amplitude) {
     std::vector<std::int16_t> out;
-    append_tone(out, sample_rate, 880.0, 120, 0.5);   // A5
+    append_tone(out, sample_rate, 880.0, 120, amplitude);   // A5
     append_silence(out, sample_rate, 30);
-    append_tone(out, sample_rate, 1318.5, 180, 0.5);  // E6
+    append_tone(out, sample_rate, 1318.5, 180, amplitude);  // E6
     return out;
 }
 

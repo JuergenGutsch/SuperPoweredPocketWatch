@@ -21,6 +21,7 @@
 #include <ctime>
 #include <vector>
 
+#include "ai_smoke_test.hpp"
 #include "audio.hpp"
 #include "display.hpp"
 #include "bsp/esp-bsp.h"
@@ -238,8 +239,11 @@ void on_frame(lv_timer_t*) {
 // word is not started then).
 constexpr bool kRunAudioSelfTest = false;
 
+// AI plan step 4, part 2: talk to Deepgram once after boot (temporary).
+constexpr bool kRunAiSmokeTest = false;
+
 void chime_task(void*) {
-    const auto chime = watch_core::make_chime(Audio::kSampleRate);
+    const auto chime = watch_core::make_chime(Audio::kSampleRate, Audio::kChimeAmplitude);
     for (int i = 0; i < 4; ++i) {
         vTaskDelay(pdMS_TO_TICKS(700));
         g_audio.play(chime);
@@ -289,6 +293,9 @@ void start_voice() {
         ESP_LOGI(kTag, "listening for \"Hey Nova\"");
     }
     log_internal_ram("after wake word");
+    if (kRunAiSmokeTest) {
+        ai_smoke_test::start(g_audio);
+    }
 }
 
 }  // namespace

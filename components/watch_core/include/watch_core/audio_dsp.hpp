@@ -17,7 +17,7 @@ void append_tone(std::vector<std::int16_t>& out, int sample_rate, double frequen
 void append_silence(std::vector<std::int16_t>& out, int sample_rate, int duration_ms);
 
 // Two rising notes, like a small bell: the "Nova is listening" sound.
-std::vector<std::int16_t> make_chime(int sample_rate);
+std::vector<std::int16_t> make_chime(int sample_rate, double amplitude = 0.5);
 
 // Loudness of a block of samples.
 struct AudioLevel {

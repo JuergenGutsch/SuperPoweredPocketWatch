@@ -58,11 +58,12 @@ slides away and Nova's **oscilloscope** appears.
 - After **20 seconds** without anyone talking, the clock comes back. A
   **short press on PWR** ends the conversation right away.
 
-For now Nova is a **parrot**: she repeats what you said. Real answers from
-an AI come next.
+With a Deepgram key, Nova answers in German using an AI (in development:
+the voice may still stutter). Without a key she is a **parrot** and repeats
+what you said.
 
-- Listening happens **on the watch itself**. Nothing you say is sent
-  anywhere (yet).
+- Listening for "Hey Nova" happens **on the watch itself**. Only after "Hey
+  Nova" is your voice sent to Deepgram, until the conversation ends.
 - In **pocket mode** Nova doesn't listen.
 
 ### Pocket mode
