@@ -34,6 +34,15 @@ Run from the repo root in PowerShell.
 `idf.py monitor` and `menuconfig` need a real terminal (TTY); agents can't use
 them — use `tools/monitor.py` and config files instead.
 
+### Wi-Fi credentials
+
+Wi-Fi SSID/password are compiled in from `main/wifi_secrets.h`, which is
+**git-ignored** — never commit it, never copy its values into other files,
+logs or docs. Template: `main/wifi_secrets.example.h`. Without the file the
+firmware still builds and runs, but skips Wi-Fi time sync (logs a warning).
+SSIDs are case-sensitive. A connect failure with reason 201 means "network not
+found"; the firmware then scans and logs whether the SSID is visible.
+
 ### Artwork pipeline
 
 The watch face is pre-rendered on the PC by `tools/render_watchface.py`

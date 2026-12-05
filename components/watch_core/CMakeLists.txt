@@ -3,4 +3,6 @@
 idf_component_register(SRCS "src/clock_math.cpp"
                             "src/gear_train.cpp"
                             "src/build_time.cpp"
+                            "src/civil_time.cpp"
+                            "src/display_policy.cpp"
                        INCLUDE_DIRS "include")

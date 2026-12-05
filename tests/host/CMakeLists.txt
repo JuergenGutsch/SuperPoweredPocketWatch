@@ -20,6 +20,8 @@ add_library(watch_core
   ${COMPONENTS_DIR}/watch_core/src/clock_math.cpp
   ${COMPONENTS_DIR}/watch_core/src/gear_train.cpp
   ${COMPONENTS_DIR}/watch_core/src/build_time.cpp
+  ${COMPONENTS_DIR}/watch_core/src/civil_time.cpp
+  ${COMPONENTS_DIR}/watch_core/src/display_policy.cpp
 )
 target_include_directories(watch_core PUBLIC ${COMPONENTS_DIR}/watch_core/include)
 target_compile_options(watch_core PRIVATE -Wall -Wextra -Werror)
@@ -29,6 +31,8 @@ add_executable(watch_core_tests
   watch_core/clock_math_test.cpp
   watch_core/gear_train_test.cpp
   watch_core/build_time_test.cpp
+  watch_core/civil_time_test.cpp
+  watch_core/display_policy_test.cpp
 )
 target_link_libraries(watch_core_tests PRIVATE watch_core GTest::gtest_main)
 

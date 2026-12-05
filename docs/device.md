@@ -53,7 +53,8 @@ I2C address 0x5A [1.75 docs].
 
 ## Shared I2C bus
 
-SCL GPIO14, SDA GPIO15 [BSP]. Devices (7-bit addresses) [1.75 docs, unverified on 1.75C]:
+SCL GPIO14, SDA GPIO15 [BSP]. Devices that answer (7-bit) [measured: boot-time
+I2C scan in `main.cpp`, log line `I2C devices: 0x18 0x34 0x40 0x5A 0x6B`]:
 
 | Addr | Device |
 |---|---|
@@ -62,9 +63,11 @@ SCL GPIO14, SDA GPIO15 [BSP]. Devices (7-bit addresses) [1.75 docs, unverified o
 | 0x40 | ES7210 microphone ADC |
 | 0x5A | CST9217 touch |
 | 0x6B | QMI8658 6-axis IMU |
-| 0x51 | PCF85063 RTC (on 1.75; 1.75C docs only say "an RTC") |
 
-To verify: write an I2C scan and log the addresses that answer.
+**No external RTC chip.** Unlike the 1.75 (PCF85063 at 0x51), nothing answers
+at 0x51 on the 1.75C. Timekeeping uses the ESP32-S3's internal RTC timer: it
+survives resets (and deep sleep), but not power loss. After power loss the
+clock starts from the firmware build time until the first Wi-Fi sync.
 
 ## Audio
 
@@ -75,8 +78,12 @@ BSP API: `bsp_audio_init()`, `bsp_audio_codec_speaker_init()`, `bsp_audio_codec_
 
 ## Buttons, power, other
 
-- Buttons: BOOT (GPIO0, also selects download mode) and PWR (via AXP2101). The
-  BSP reports `BSP_CAPS_BUTTONS 0` — button handling is our job.
+- Buttons: BOOT (GPIO0, active low, also selects download mode at reset) and
+  PWR (via AXP2101 — not used yet; it can power the board off). The BSP reports
+  `BSP_CAPS_BUTTONS 0` — button handling is our job. BOOT wakes the screen
+  [verified on device].
+- Touch wakes the screen through LVGL's inactivity timer [verified on device].
+- Wi-Fi: 2.4 GHz only. Our network is on channel 11 [measured].
 - Battery: 3.7 V Li-ion via MX1.25 connector, charged by AXP2101.
 - IMU QMI8658 present, but BSP reports `BSP_CAPS_IMU 0` (no driver in BSP).
 - No microSD in the 1.75C BSP (`BSP_CAPS_SDCARD 0`).

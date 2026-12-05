@@ -16,5 +16,8 @@ CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_FREERTOS_HZ=1000
 
+# Wi-Fi/lwIP buffers in PSRAM: keeps internal RAM free for DMA and display.
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+
 # Let LVGL use the system heap (and therefore PSRAM) instead of a fixed pool.
 CONFIG_LV_USE_CLIB_MALLOC=y

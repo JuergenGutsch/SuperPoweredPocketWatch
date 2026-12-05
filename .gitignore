@@ -5,3 +5,5 @@ managed_components/
 tests/host/build/
 .claude/settings.local.json
 tools/.venv/
+# Wi-Fi credentials, baked into the firmware at compile time (never commit)
+main/wifi_secrets.h

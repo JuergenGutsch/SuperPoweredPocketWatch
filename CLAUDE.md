@@ -22,6 +22,8 @@ More features will follow.
 - Flashing replaces the firmware on the device. Flash when the task is to run
   something on the device; **never** run `erase-flash`, write a factory image,
   or burn eFuses without asking.
+- `main/wifi_secrets.h` holds the user's Wi-Fi password: git-ignored, never
+  commit it, print it, or copy it anywhere else.
 - Use the Waveshare **1.75C** BSP and docs. The plain *1.75* board has
   different pins and flash size — don't copy its values.
 - Keep `docs/device.md` and `docs/dev-environment.md` up to date when you learn
