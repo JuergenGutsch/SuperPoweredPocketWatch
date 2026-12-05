@@ -65,12 +65,14 @@ generated header — change layout only in the script, never by hand. Look at
 ```
 CLAUDE.md                 agent instructions (imports docs/*.md)
 CMakeLists.txt            ESP-IDF project "SuperPoweredPocketWatch"
-main/                     firmware entry point (app_main) + hardware wiring
+main/                     firmware entry point (app_main) + hardware wiring:
+                          display (own LVGL/panel setup), audio (I2S + codecs, TDM),
+                          wake_word (ESP-SR "Hey Nova"), time_sync, pmic_axp2101
   idf_component.yml       managed dependencies (Waveshare BSP, ...)
 components/
   watch_core/             hardware-independent C++ logic (NO ESP-IDF headers)
   watch_face/             LVGL analog watch face + generated artwork (assets/, generated/)
-partitions.csv            flash layout (6 MB app)
+partitions.csv            flash layout (6 MB app, 2 MB "model" partition for ESP-SR)
 sdkconfig.defaults        our config changes (PSRAM, flash size, CPU speed, ...)
 managed_components/       downloaded by the component manager (git-ignored)
 dependencies.lock         exact versions of managed components (commit it)

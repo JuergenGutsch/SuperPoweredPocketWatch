@@ -46,18 +46,46 @@ std::vector<std::int16_t> make_chime(int sample_rate) {
     return out;
 }
 
-AudioLevel measure_level(std::span<const std::int16_t> samples) {
-    if (samples.empty()) {
+AudioLevel measure_channel_level(std::span<const std::int16_t> interleaved, int channels, int channel) {
+    double sum_sq = 0.0;
+    int peak = 0;
+    std::size_t count = 0;
+    if (channels > 0 && channel >= 0 && channel < channels) {
+        for (std::size_t i = static_cast<std::size_t>(channel); i < interleaved.size();
+             i += static_cast<std::size_t>(channels)) {
+            const int s = interleaved[i];
+            sum_sq += static_cast<double>(s) * s;
+            peak = std::max(peak, std::abs(s));
+            ++count;
+        }
+    }
+    if (count == 0) {
         const double silent = -std::numeric_limits<double>::infinity();
         return {silent, silent};
     }
-    double sum_sq = 0.0;
-    int peak = 0;
-    for (const std::int16_t s : samples) {
-        sum_sq += static_cast<double>(s) * s;
-        peak = std::max(peak, std::abs(static_cast<int>(s)));
+    return {to_dbfs(std::sqrt(sum_sq / count)), to_dbfs(std::min(peak, 32767))};
+}
+
+AudioLevel measure_level(std::span<const std::int16_t> samples) {
+    return measure_channel_level(samples, 1, 0);
+}
+
+void mono_to_stereo(std::span<const std::int16_t> mono, std::span<std::int16_t> stereo) {
+    const std::size_t n = std::min(mono.size(), stereo.size() / 2);
+    for (std::size_t i = 0; i < n; ++i) {
+        stereo[2 * i] = mono[i];
+        stereo[2 * i + 1] = mono[i];
     }
-    return {to_dbfs(std::sqrt(sum_sq / samples.size())), to_dbfs(std::min(peak, 32767))};
+}
+
+void mono_to_stereo32(std::span<const std::int16_t> mono, std::span<std::int32_t> stereo) {
+    const std::size_t n = std::min(mono.size(), stereo.size() / 2);
+    for (std::size_t i = 0; i < n; ++i) {
+        // Multiply instead of << so negative samples stay well-defined.
+        const std::int32_t v = static_cast<std::int32_t>(mono[i]) * 65536;
+        stereo[2 * i] = v;
+        stereo[2 * i + 1] = v;
+    }
 }
 
 }  // namespace watch_core

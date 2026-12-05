@@ -21,3 +21,6 @@ CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 
 # Let LVGL use the system heap (and therefore PSRAM) instead of a fixed pool.
 CONFIG_LV_USE_CLIB_MALLOC=y
+
+# Wake word "Hey Nova" (ESP-SR WakeNet10), stored in the "model" partition
+CONFIG_SR_WN_WN10_HEYNOVA=y

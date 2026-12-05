@@ -3,8 +3,10 @@ idf_component_register(SRCS "main.cpp"
                             "time_sync.cpp"
                             "pmic_axp2101.cpp"
                             "audio.cpp"
+                            "wake_word.cpp"
+                            "display.cpp"
                        PRIV_REQUIRES watch_core watch_face
-                                     esp_driver_gpio esp_driver_i2c esp_driver_i2s
+                                     esp_driver_gpio esp_driver_i2c esp_driver_i2s esp_driver_spi esp_lcd
                                      esp_wifi esp_netif esp_event nvs_flash
                        INCLUDE_DIRS "")
 

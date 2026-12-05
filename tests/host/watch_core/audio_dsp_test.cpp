@@ -54,3 +54,28 @@ TEST(AudioDsp, ChimeIsAboutThreeTenthsOfASecond) {
     const auto c = make_chime(16000);
     EXPECT_EQ(c.size(), 16000u * 330 / 1000);
 }
+
+TEST(AudioDsp, MeasuresOneChannelOfInterleavedStereo) {
+    std::vector<std::int16_t> mono;
+    append_tone(mono, 16000, 1000.0, 200, 1.0);
+    std::vector<std::int16_t> stereo(mono.size() * 2, 0);
+    for (std::size_t i = 0; i < mono.size(); ++i) stereo[2 * i + 1] = mono[i];  // only right
+    EXPECT_TRUE(std::isinf(measure_channel_level(stereo, 2, 0).rms_dbfs));
+    EXPECT_NEAR(measure_channel_level(stereo, 2, 1).rms_dbfs, -3.0, 0.3);
+    EXPECT_TRUE(std::isinf(measure_channel_level(stereo, 2, 2).rms_dbfs));  // no such channel
+}
+
+TEST(AudioDsp, MonoToStereoDuplicatesSamples) {
+    const std::vector<std::int16_t> mono{1, -2, 3};
+    std::vector<std::int16_t> stereo(6, 0);
+    mono_to_stereo(mono, stereo);
+    EXPECT_EQ(stereo, (std::vector<std::int16_t>{1, 1, -2, -2, 3, 3}));
+}
+
+TEST(AudioDsp, MonoToStereo32PutsSampleInUpperHalf) {
+    const std::vector<std::int16_t> mono{1, -1, 32767, -32768};
+    std::vector<std::int32_t> stereo(8, 0);
+    mono_to_stereo32(mono, stereo);
+    EXPECT_EQ(stereo, (std::vector<std::int32_t>{65536, 65536, -65536, -65536, 32767 * 65536, 32767 * 65536,
+                                                 INT32_MIN, INT32_MIN}));
+}

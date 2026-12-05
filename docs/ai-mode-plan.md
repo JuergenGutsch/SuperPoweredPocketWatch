@@ -1,6 +1,6 @@
 # Implementation plan: AI mode ("Nova")
 
-Status: step 1 done (2026-12-05), step 2 next. Update this file as steps finish or
+Status: steps 1–2 done (2026-12-05), step 3 next. Update this file as steps finish or
 decisions change.
 
 ## Goal
@@ -54,13 +54,40 @@ speaking, it returns to the clock.
   −60, clap −34 (details in `docs/device.md` → Audio). Self-test kept in
   `main.cpp` behind `kRunAudioSelfTest`.
 
-### 2. Wake word "Hey Nova"
+### 2. Wake word "Hey Nova" — *done*
 - Add ESP-SR; check the ES7210 channel layout (2 mics + echo reference) and
   whether the AFE needs stereo/TDM instead of mono.
+  - ESP-SR 2.6.2 added; it contains `wn10_heynova`. Model lives in a 2 MB `model`
+    flash partition (`partitions.csv`), flashed by `idf.py flash`.
+  - Measured (2026-12-05): in plain stereo mode, both channels are
+    acoustic microphones (MIC1/MIC2, nearly identical levels for chime, clap and
+    speech); no echo reference.
+  - Schematic: ES8311 speaker output → ES7210 **MIC3** (net "AEC"); only
+    SDOUT1 reaches the ESP32 (GPIO10). So the reference needs ES7210 **TDM**.
+  - `main/audio.cpp` now sets up I2S itself (32-bit stereo slots, 16 kHz) and
+    the ES7210 with MIC1–4 → driver enables TDM; one frame = 4 × int16.
+    Measured order: ch0 = reference, ch1 = mic, ch2 = unused, ch3 = mic
+    -> ESP-SR input format "RMNM".
 - Model partition / flash layout for the WakeNet model.
 - Audio task feeding the AFE; log + chime on detection; disabled in pocket mode.
 - **Done when:** "Hey Nova" triggers reliably from ~1 m; few false triggers over
   normal talk/TV for some minutes. Measure CPU load and current draw.
+- **Result:** 6/6 detections at arm's length, none while talking about
+  other things; chime + screen-on on detection; off in pocket mode. Needed:
+  own display setup (internal-RAM draw buffers), audio tasks split over both
+  cores, feed priority above LVGL. Details in `docs/device.md` ("Memory and
+  CPU budget"). **Still open:** current draw / battery impact (no measurement
+  tool yet), longer false-trigger test (TV, music), verifying pocket mode
+  really silences it.
+- **CPU warning for step 4:** core 0 runs Wi-Fi, LVGL and the AFE feed (echo
+  cancellation). During the boot Wi-Fi sync with the screen on, the feed fell
+  behind briefly (278 instead of ~310 results / 10 s) and once the idle
+  watchdog on core 0 fired. Streaming to Gemini keeps Wi-Fi busy the whole
+  conversation, so AI mode will need a cheaper face (fewer redraws, e.g. no
+  gear animation) and/or a different task/core split. Measure again then.
+- **Memory warning for step 4:** only ~60 KB internal RAM left; TLS needs
+  ~40 KB. Plan: mbedTLS buffers in PSRAM (`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC`),
+  smaller I2S DMA buffers.
 
 ### 3. Wi-Fi on demand
 - Refactor `time_sync` Wi-Fi handling into a shared "Wi-Fi when needed"
@@ -78,7 +105,21 @@ speaking, it returns to the clock.
 ### 5. AI mode UI and timeout
 - `AiModeController` (pure, tested): wake → listening → talking → 20 s idle →
   clock; pocket mode / PWR press cancels.
-- Watch-face indication (e.g. glowing ring or "Nova" plate) while in AI mode.
+- **AI-mode screen (user's design, 2026-12-05):** the clock moves away
+  (dial fades/shrinks out; back the same way after the 20 s timeout) and a
+  **steampunk oscilloscope** takes its place:
+  - **Nova talking:** the oscilloscope trace moves with Nova's actual output
+    audio (green phosphor line on a glass screen with grid, brass bezel).
+  - **Thinking** (waiting for the answer): trace flat, the lamp **flickers**.
+  - **Listening:** trace flat/still; a **small red indicator lamp** glows
+    (gentle pulse).
+  - Artwork pre-rendered by a script like `tools/render_watchface.py`; only
+    the trace (LVGL line from audio samples) and the lamp opacity are live.
+  - Bonus: no clock animation in AI mode → less CPU on core 0 while Wi-Fi
+    streams (see CPU warning in step 2).
+- Optional intermediate step before Gemini: **"parrot mode"** — record until
+  the user stops speaking (VAD), play it back with the oscilloscope. Tests the
+  whole UI, VAD and the timeout without network.
 - Wake the screen on "Hey Nova".
 - Update README user manual.
 

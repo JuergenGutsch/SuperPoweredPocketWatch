@@ -42,7 +42,7 @@ is expected.
 | Panel | 1.75" round AMOLED, 466 × 466, RGB565 [BSP] |
 | Controller | CO5300 over QSPI (SPI2_HOST) [BSP] |
 | Pins | CS GPIO12, PCLK GPIO38, D0–D3 GPIO4/5/6/7, RST GPIO1 [BSP] |
-| Backlight | none (AMOLED). Brightness via controller command: `bsp_display_brightness_set(percent)` [BSP] |
+| Backlight | none (AMOLED). Brightness via controller command 0x51; we use `display::set_brightness(percent)` (`main/display.cpp`) |
 | Quirks | Round: the square corners of the frame buffer are invisible. CO5300 needs a column offset (6 on the 1.75) — the BSP handles it. |
 | Behaviour | The AMOLED keeps showing its last frame while powered. If the running firmware doesn't drive the display, the old image stays "frozen". |
 
@@ -84,9 +84,40 @@ BSP API: `bsp_audio_init()`, `bsp_audio_codec_speaker_init()`, `bsp_audio_codec_
   2 channels, mono slot mask 0x1 is what we read.
 - Speaker volume 60 % is comfortable; the chime is clearly audible.
 - Mic at 30 dB gain: quiet room ≈ −72 dBFS (RMS per 100 ms), speech nearby
-  ≈ −60 dBFS, clap ≈ −34 dBFS, the speaker's own chime ≈ −13 dBFS (mics hear
-  the speaker strongly → echo cancellation matters). Speech is fairly quiet;
-  gain may need tuning for the wake word.
+  ≈ −35 … −60 dBFS, clap ≈ −20 … −34 dBFS, the speaker's own chime ≈ −13 dBFS
+  (mics hear the speaker strongly → echo cancellation matters).
+
+**Echo reference / TDM** [schematic + measured 2026-12-05]:
+- The ES8311 speaker output is wired into ES7210 **MIC3** (net "AEC"). Only
+  ES7210 SDOUT1 reaches the ESP32 (GPIO10), which in normal mode carries just
+  MIC1/MIC2 — so the BSP's mic init (MIC1+MIC2) has **no echo reference**.
+- `main/audio.cpp` sets up I2S itself: standard Philips, stereo, **32-bit
+  slots**, 16 kHz, both directions. ES7210 with MIC1–4 selected → the
+  esp_codec_dev driver enables TDM and, opened as 2 × 32 bit, packs the four
+  16-bit inputs into each frame. Speaker samples go in the upper 16 bits.
+- Measured channel order of a recorded frame: **ch0 = speaker reference**
+  (loud for chimes, silent for claps), **ch1 = mic, ch2 = unused, ch3 = mic**.
+  ESP-SR input format: `"RMNM"`.
+
+## Memory and CPU budget (with wake word running) [measured]
+
+- Internal RAM is the bottleneck (PSRAM has plenty). Typical: ~200 KB free
+  before audio, audio (I2S DMA etc.) ≈ 95 KB, ESP-SR AFE + WakeNet ≈ 45 KB,
+  ~60 KB left.
+- The BSP's display setup (50-row LVGL buffers in PSRAM) makes the SPI driver
+  allocate a ~47 KB **contiguous internal** bounce buffer per frame band →
+  `Draw bitmap failed: ESP_ERR_NO_MEM` once ESP-SR runs. `psram_dma_direct`
+  (send straight from PSRAM) gives `DMA TX underflow` at 40 MHz QSPI.
+  Fix: `main/display.cpp` replaces `bsp_display_start()` with 12-row draw
+  buffers in internal RAM (2 × 11 KB, no copies). We now own the panel handle;
+  `bsp_display_brightness_set()` no longer works → use `display::set_brightness()`.
+- ESP-SR AFE (AEC + BSS + VAD + WakeNet10, low-cost mode) needs both cores:
+  feed task on core 0 at priority 8 (above LVGL's 6), detect + AFE task on
+  core 1 at 7. With feed below LVGL it lost ~25 % of audio while the face was
+  drawn; with everything on one core the idle watchdog fired.
+- Wake word "Hey Nova" (`wn10_heynova`): 6/6 detections at arm's length, no
+  false triggers during normal talk (first test, 2026-12-05). Screen wakes
+  ~50 ms after detection.
 
 ## Buttons, power, other
 
@@ -138,7 +169,8 @@ Don't copy Waveshare's full AXP init (it changes rails and charging).
 - CO5300: `esp_lcd_panel_disp_on_off()` (0x28/0x29) and `esp_lcd_panel_disp_sleep()`
   (sleep-in + deep standby; wake = reset + full re-init ≈ 1.2 s, brightness
   resets) work with esp_lcd_co5300 2.2.0 — but the BSP keeps the panel handle
-  private, so today we can only use `bsp_display_brightness_set(0)`.
+  private — but `main/display.cpp` now creates the panel itself, so
+  `display::panel()` gives us the handle.
 - CST9217 touch driver has no sleep support; SensorLib writes {0xD1,0x05} to
   0x5A to sleep, wake via reset GPIO2 [library only, unverified]. A sleeping
   touch controller can't wake the screen.
@@ -147,9 +179,9 @@ Don't copy Waveshare's full AXP init (it changes rails and charging).
 
 Header: `#include "bsp/esp-bsp.h"`
 
-- `bsp_display_start()` → initialises I2C, display, touch, LVGL; returns `lv_display_t*`
+- `bsp_display_start()` → initialises I2C, display, touch, LVGL; returns `lv_display_t*`. **Not used** — see "Memory and CPU budget"; we call `display::start()`
 - `bsp_display_lock(timeout_ms)` / `bsp_display_unlock()` — hold while calling LVGL from our tasks
-- `bsp_display_brightness_set(int percent)`
+- `bsp_display_brightness_set(int percent)` — only works with `bsp_display_start()`; we use `display::set_brightness()`
 - `bsp_i2c_init()` — shared I2C bus
 - LVGL version: 9 (via `esp_lvgl_adapter`)
 

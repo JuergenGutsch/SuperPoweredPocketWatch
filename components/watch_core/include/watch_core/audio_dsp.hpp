@@ -26,4 +26,15 @@ struct AudioLevel {
 };
 AudioLevel measure_level(std::span<const std::int16_t> samples);
 
+// Level of one channel in interleaved audio (L R L R ... for 2 channels).
+AudioLevel measure_channel_level(std::span<const std::int16_t> interleaved, int channels, int channel);
+
+// Copies each mono sample to both stereo slots. `stereo` must hold
+// 2 * mono.size() samples.
+void mono_to_stereo(std::span<const std::int16_t> mono, std::span<std::int16_t> stereo);
+
+// Same, but into 32-bit slots (sample in the upper 16 bits), for an I2S bus
+// running 32-bit slots. `stereo` must hold 2 * mono.size() values.
+void mono_to_stereo32(std::span<const std::int16_t> mono, std::span<std::int32_t> stereo);
+
 }  // namespace watch_core

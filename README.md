@@ -40,11 +40,23 @@ plug in again to fix it).
 
 ### Screen
 
-- **Tap the screen** to turn it on.
+- **Tap the screen** or say **"Hey Nova"** to turn it on.
 - The screen **switches off by itself after 20 seconds** without a touch. This
   saves battery; the watch keeps running.
 - **At night** (22:00 – 07:00) the screen is **dimmer**, so it doesn't dazzle
   you in the dark.
+
+### Nova, the voice assistant (in development)
+
+The watch listens for its name: say **"Hey Nova"** in a normal voice from
+about arm's length. It answers with a short two-note chime and the screen
+lights up.
+
+For now that's all Nova does — talking to the AI is coming next.
+
+- Listening happens **on the watch itself**. Nothing you say is sent
+  anywhere; the watch only waits for "Hey Nova".
+- In **pocket mode** Nova doesn't listen.
 
 ### Pocket mode
 
@@ -52,8 +64,9 @@ Use pocket mode when you put the watch in your pocket, so it doesn't wake up
 every time something brushes against the screen or button.
 
 - **Turn on:** hold PWR for **4 seconds** until the screen goes dark.
-- While in pocket mode, the screen stays dark: touching it or pressing PWR
-  briefly does **nothing**. The watch keeps the correct time.
+- While in pocket mode, the screen stays dark: touching it, pressing PWR
+  briefly or saying "Hey Nova" does **nothing**. The watch keeps the correct
+  time.
 - **Turn off:** hold PWR for **4 seconds** again — the screen comes back on.
 
 Tip: if you keep holding PWR after the screen went dark, don't go past 10

@@ -6,12 +6,14 @@
 // only exact again after the first Wi-Fi sync.
 //
 // PWR button (GPIO3): short press toggles the screen, 4 s hold toggles pocket
-// mode (screen off, touch and short presses ignored, clock keeps running).
-// Touch wakes the screen; it turns off after inactivity and is dimmer at night.
+// mode (screen off, touch, short presses and wake word ignored, clock keeps
+// running). Touch or "Hey Nova" wakes the screen; it turns off after
+// inactivity and is dimmer at night.
 
 #include <sys/time.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -19,14 +21,17 @@
 #include <vector>
 
 #include "audio.hpp"
+#include "display.hpp"
 #include "bsp/esp-bsp.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "pmic_axp2101.hpp"
 #include "time_sync.hpp"
+#include "wake_word.hpp"
 #include "watch_core/audio_dsp.hpp"
 #include "watch_core/build_time.hpp"
 #include "watch_core/button_gesture.hpp"
@@ -141,6 +146,20 @@ watch_core::TimeOfDay now() {
     return watch_core::TimeOfDay{local.tm_hour, local.tm_min, local.tm_sec, static_cast<int>(tv.tv_usec / 1000)};
 }
 
+// ---- Voice: wake word "Hey Nova" (docs/ai-mode-plan.md, step 2) ----
+
+Audio g_audio;
+WakeWord g_wake;
+std::atomic<bool> g_wake_pending{false};  // set by the wake-word task, handled in on_frame
+
+// Runs in the wake-word task. Plays the chime right away (the echo
+// canceller removes it from the microphones) and asks the UI to wake up.
+void on_wake_word() {
+    static const auto chime = watch_core::make_chime(Audio::kSampleRate);
+    g_wake_pending = true;
+    g_audio.play(chime);
+}
+
 // Runs inside the LVGL task, so no display lock is needed here.
 void on_frame(lv_timer_t*) {
     const std::uint32_t now_ms = lv_tick_get();
@@ -150,15 +169,19 @@ void on_frame(lv_timer_t*) {
     if (gesture != watch_core::ButtonGesture::None) {
         ESP_LOGI(kTag, "PWR %s press", gesture == watch_core::ButtonGesture::LongPress ? "long" : "short");
     }
+    if (g_wake_pending.exchange(false) && !g_screen.pocket_mode()) {
+        lv_display_trigger_activity(nullptr);  // counts like a touch: screen on
+    }
     const bool was_pocket = g_screen.pocket_mode();
     const std::uint32_t last_touch_ms = now_ms - lv_display_get_inactive_time(nullptr);
     const auto wanted = g_screen.update(now_ms, last_touch_ms, t.hour, gesture);
     if (g_screen.pocket_mode() != was_pocket) {
         ESP_LOGI(kTag, "pocket mode %s", g_screen.pocket_mode() ? "ON" : "off");
     }
+    g_wake.set_enabled(!g_screen.pocket_mode());  // no listening in the pocket
 
     if (g_pending_brightness >= 0) {  // the fresh frame has been drawn by now
-        bsp_display_brightness_set(g_pending_brightness);
+        display::set_brightness(g_pending_brightness);
         g_pending_brightness = -1;
     }
     if (wanted != g_display) {
@@ -166,7 +189,7 @@ void on_frame(lv_timer_t*) {
             g_face->show(t);  // redraw first, light up on the next frame
             g_pending_brightness = wanted.brightness_percent;
         } else {
-            bsp_display_brightness_set(wanted.brightness_percent);
+            display::set_brightness(wanted.brightness_percent);
         }
         ESP_LOGI(kTag, "screen %s (%d%%)", wanted.on ? "on" : "off", wanted.brightness_percent);
         g_display = wanted;
@@ -176,39 +199,67 @@ void on_frame(lv_timer_t*) {
     }
 }
 
-// Step 1 of docs/ai-mode-plan.md: prove speaker and microphones work.
-// Plays the chime, then logs the microphone level once per second for 20 s.
-// Passed on 2026-12-05; set to true to re-check audio after hardware changes.
+// Audio self-test (docs/ai-mode-plan.md, steps 1-2): plays the chime 4 times
+// while logging the level of each input channel every 0.5 s for 24 s.
+// Found: ch0 = speaker reference, ch1/ch3 = microphones, ch2 = unused.
+// Set to true to re-check audio after hardware or driver changes (the wake
+// word is not started then).
 constexpr bool kRunAudioSelfTest = false;
 
-void audio_selftest_task(void*) {
-    static Audio audio;
-    if (audio.begin()) {
-        const auto chime = watch_core::make_chime(Audio::kSampleRate);
-        audio.play(chime);
-        ESP_LOGI(kTag, "chime played");
+void chime_task(void*) {
+    const auto chime = watch_core::make_chime(Audio::kSampleRate);
+    for (int i = 0; i < 4; ++i) {
+        vTaskDelay(pdMS_TO_TICKS(700));
+        g_audio.play(chime);
+    }
+    ESP_LOGI(kTag, "chimes done - now clap and talk");
+    vTaskDelete(nullptr);
+}
 
-        std::vector<std::int16_t> block(Audio::kSampleRate / 10);  // 100 ms
-        for (int second = 1; second <= 20; ++second) {
-            double loudest_rms = -200.0;
-            double peak = -200.0;
-            for (int i = 0; i < 10; ++i) {
-                if (!audio.record(block)) {
-                    ESP_LOGW(kTag, "mic read failed");
-                    break;
-                }
-                const auto lvl = watch_core::measure_level(block);
-                loudest_rms = std::max(loudest_rms, lvl.rms_dbfs);
-                peak = std::max(peak, lvl.peak_dbfs);
+void audio_selftest_task(void*) {
+    xTaskCreate(chime_task, "chime", 4096, nullptr, 5, nullptr);
+
+    constexpr int kCh = Audio::kInputChannels;
+    std::vector<std::int16_t> block(Audio::kSampleRate / 10 * kCh);  // 100 ms
+    for (int half = 1; half <= 48; ++half) {                       // 24 s
+        double loudest[kCh];
+        std::fill(std::begin(loudest), std::end(loudest), -200.0);
+        for (int i = 0; i < 5; ++i) {
+            if (!g_audio.record(block)) {
+                ESP_LOGW(kTag, "mic read failed");
+                break;
             }
-            ESP_LOGI(kTag, "mic %2d s: loudest 100 ms %6.1f dBFS, peak %6.1f dBFS", second, loudest_rms, peak);
+            for (int c = 0; c < kCh; ++c) {
+                loudest[c] = std::max(loudest[c], watch_core::measure_channel_level(block, kCh, c).rms_dbfs);
+            }
         }
+        ESP_LOGI(kTag, "mic %4.1f s: ch0 %6.1f  ch1 %6.1f  ch2 %6.1f  ch3 %6.1f dBFS", half / 2.0, loudest[0],
+                 loudest[1], loudest[2], loudest[3]);
     }
     vTaskDelete(nullptr);
 }
 
-}  // namespace
+void log_internal_ram(const char* when) {
+    ESP_LOGI(kTag, "internal RAM %s: %u KB free, largest DMA block %u KB", when,
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) / 1024));
+}
 
+void start_voice() {
+    log_internal_ram("before audio");
+    if (!g_audio.begin()) {
+        return;
+    }
+    log_internal_ram("after audio");
+    if (kRunAudioSelfTest) {
+        xTaskCreate(audio_selftest_task, "audio_test", 4096, nullptr, 4, nullptr);
+    } else if (g_wake.start(g_audio, on_wake_word)) {
+        ESP_LOGI(kTag, "listening for \"Hey Nova\"");
+    }
+    log_internal_ram("after wake word");
+}
+
+}  // namespace
 // ESP-IDF calls app_main() after boot. extern "C" because the framework is C.
 extern "C" void app_main(void) {
     ESP_LOGI(kTag, "SuperPoweredPocketWatch starting");
@@ -225,8 +276,8 @@ extern "C" void app_main(void) {
     init_clock();
     init_pwr_button();
 
-    lv_display_t* display = bsp_display_start();
-    if (display == nullptr) {
+    lv_display_t* disp = display::start();
+    if (disp == nullptr) {
         ESP_LOGE(kTag, "display start failed");
         return;
     }
@@ -242,7 +293,5 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, "watch face running");
 
     time_sync::start();
-    if (kRunAudioSelfTest) {
-        xTaskCreate(audio_selftest_task, "audio_test", 4096, nullptr, 4, nullptr);
-    }
+    start_voice();
 }
