@@ -103,7 +103,8 @@ BSP API: `bsp_audio_init()`, `bsp_audio_codec_speaker_init()`, `bsp_audio_codec_
 
 - Internal RAM is the bottleneck (PSRAM has plenty). Typical: ~200 KB free
   before audio, audio (I2S DMA etc.) ≈ 95 KB, ESP-SR AFE + WakeNet ≈ 45 KB,
-  ~60 KB left. With AI mode (voice session, oscilloscope screen) ~42 KB left
+  ~60 KB left. With AI mode (voice session, oscilloscope screen) ~42 KB left;
+  while connected to Deepgram (TLS, WebSocket) ~33 KB left [measured 2026-12-06]
   [measured 2026-12-05].
 - The BSP's display setup (50-row LVGL buffers in PSRAM) makes the SPI driver
   allocate a ~47 KB **contiguous internal** bounce buffer per frame band →
@@ -146,6 +147,13 @@ BSP API: `bsp_audio_init()`, `bsp_audio_codec_speaker_init()`, `bsp_audio_codec_
   separately.
 - LCD_TE = GPIO13; AXP PWROK drives ESP32 CHIP_PU [schematic]. Not used by the BSP.
 - Touch wakes the screen through LVGL's inactivity timer [verified on device].
+- Wi-Fi signal [measured 2026-12-06]: the watch sees our router (a mesh, same
+  SSID on several APs, channel 11) at only **−70 … −76 dBm** at the desk where a
+  laptop is fine (small antenna in the aluminium case). Association sometimes
+  fails for tens of seconds (auth timeouts, reason 2). Modem sleep
+  (`WIFI_PS_MIN_MODEM`) delays TCP to the next beacon (~100 ms) → we switch
+  power saving off during conversations. Connect uses an all-channel scan
+  sorted by signal and TX power 20 dBm.
 - Wi-Fi: 2.4 GHz only. Our network is on channel 11 [measured]. Connect from
   radio-off takes ~2.4 s [measured 2026-12-05].
 - Battery: 3.7 V Li-ion via MX1.25 connector, charged by AXP2101.

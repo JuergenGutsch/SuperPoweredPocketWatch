@@ -87,6 +87,11 @@ void init_driver() {
     std::strncpy(reinterpret_cast<char*>(wc.sta.ssid), WIFI_SSID, sizeof(wc.sta.ssid));
     std::strncpy(reinterpret_cast<char*>(wc.sta.password), WIFI_PASSWORD, sizeof(wc.sta.password));
     wc.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;  // WPA2 or better
+    // Mesh networks have several access points with the same name. The default
+    // connects to the first one found; we want the strongest (the watch's small
+    // antenna in the aluminium case sees only about -75 dBm).
+    wc.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    wc.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
 #endif
@@ -124,12 +129,15 @@ void diagnose_network() {
 void service_task(void*) {
     bool radio = false;
     bool diagnosed = false;
+    bool low_latency = false;  // Wi-Fi power saving off (during conversations)
     for (;;) {
         ulTaskNotifyTake(pdTRUE, kServicePeriod);
         const std::uint32_t now = now_ms();
         bool want = false;
+        bool want_low_latency = false;
         xSemaphoreTake(g_mutex, portMAX_DELAY);
         want = g_demand.radio_on(now);
+        want_low_latency = g_demand.wanted(watch_core::WifiClient::Assistant);
         xSemaphoreGive(g_mutex);
 
         if (want && !radio) {
@@ -139,7 +147,9 @@ void service_task(void*) {
             g_radio_on_since = now;
             g_want_connection = true;
             esp_wifi_start();  // STA_START event -> connect
+            esp_wifi_set_max_tx_power(80);  // 20 dBm (0.25 dBm units); only valid once started
             radio = true;
+            low_latency = false;  // the driver starts in its default power-save mode
         } else if (!want && radio) {
             g_want_connection = false;
             esp_wifi_disconnect();
@@ -147,6 +157,13 @@ void service_task(void*) {
             xEventGroupClearBits(g_events, kGotIp);
             radio = false;
             ESP_LOGI(kTag, "radio off");
+        } else if (radio && want_low_latency != low_latency) {
+            // With modem sleep the router's acknowledgements and our voice data
+            // only travel at beacon times (~100 ms): uploads crawl at ~200 ms per
+            // send and Nova's voice arrives in lumps. Costs power, so only while talking.
+            esp_wifi_set_ps(want_low_latency ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
+            low_latency = want_low_latency;
+            ESP_LOGI(kTag, "power saving %s", low_latency ? "off (conversation)" : "on");
         } else if (radio && !connected() && !diagnosed && now - g_radio_on_since >= kDiagnoseAfterMs) {
             diagnosed = true;
             ESP_LOGW(kTag, "not connected after %lu s (only 2.4 GHz networks work)",

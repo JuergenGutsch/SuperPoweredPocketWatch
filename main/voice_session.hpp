@@ -85,6 +85,7 @@ private:
     StreamBufferHandle_t uplink_ = nullptr;    // mic -> Deepgram (written by detect task only)
     StreamBufferHandle_t downlink_ = nullptr;  // Deepgram -> speaker (written by WebSocket task only)
     std::atomic<bool> ai_active_{false};       // a conversation wants the connection
+    std::atomic<std::uint32_t> server_alive_ms_{0};  // last Deepgram text/audio (WebSocket task writes)
     std::atomic<bool> agent_audio_done_{false};
     std::atomic<bool> barge_in_{false};
     std::atomic<bool> agent_closed_{false};

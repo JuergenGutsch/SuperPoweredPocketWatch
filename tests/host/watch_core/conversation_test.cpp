@@ -205,3 +205,33 @@ TEST(Conversation, HardTimeLimitAlsoWhileTalking) {
     EXPECT_EQ(c.audio_frame(10000, false), ConversationEvent::Ended);
     EXPECT_EQ(c.state(), AiState::Off);
 }
+
+TEST(Conversation, KeepAliveDefersIdleTimeoutInRemoteMode) {
+    ConversationTiming t;
+    t.local_turn_detection = false;
+    t.idle_timeout_ms = 20'000;
+    Conversation c(t);
+    c.wake(0);
+    EXPECT_EQ(c.audio_frame(19'000, false), ConversationEvent::None);
+    c.keep_alive(19'500);  // e.g. Deepgram's transcript arrived
+    EXPECT_EQ(c.audio_frame(30'000, false), ConversationEvent::None);  // 10.5 s later: still alive
+    EXPECT_EQ(c.state(), AiState::Listening);
+    EXPECT_EQ(c.audio_frame(39'500, false), ConversationEvent::Ended);
+}
+
+TEST(Conversation, KeepAliveDoesNothingWhenOff) {
+    Conversation c;
+    c.keep_alive(1000);
+    EXPECT_EQ(c.state(), AiState::Off);
+}
+
+TEST(Conversation, KeepAliveNeverMovesTimerBackwards) {
+    ConversationTiming t;
+    t.local_turn_detection = false;
+    t.idle_timeout_ms = 20'000;
+    Conversation c(t);
+    c.wake(10'000);
+    c.keep_alive(5'000);  // stale timestamp
+    EXPECT_EQ(c.audio_frame(29'999, false), ConversationEvent::None);
+    EXPECT_EQ(c.audio_frame(30'000, false), ConversationEvent::Ended);
+}

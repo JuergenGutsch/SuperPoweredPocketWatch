@@ -42,11 +42,12 @@ plug in again to fix it).
 
 - **Tap the screen** or say **"Hey Nova"** to turn it on.
 - The screen **switches off by itself after 20 seconds** without a touch. This
-  saves battery; the watch keeps running.
+  saves battery; the watch keeps running. While you talk to Nova, and for **1
+  minute afterwards**, it stays on.
 - **At night** (22:00 – 07:00) the screen is **dimmer**, so it doesn't dazzle
   you in the dark.
 
-### Nova, the voice assistant (in development)
+### Nova, the voice assistant
 
 The watch listens for its name: say **"Hey Nova"** in a normal voice from
 about arm's length. It answers with a short two-note chime, the clock
@@ -54,13 +55,17 @@ slides away and Nova's **oscilloscope** appears.
 
 - **Red lamp glows (gently pulsing):** Nova is listening. Just talk.
 - **Red lamp flickers:** Nova is thinking about what you said.
-- **Green trace moves:** Nova is talking.
-- After **20 seconds** without anyone talking, the clock comes back. A
-  **short press on PWR** ends the conversation right away.
+- **Green trace moves:** Nova is talking (the trace is an animation that
+  follows her loudness, not the real waveform).
+- After **20 seconds** without anyone talking, the clock comes back (it stays
+  visible for 1 more minute). A **short press on PWR** ends the conversation
+  and switches the screen off right away.
+- You can **interrupt** Nova by talking while she answers.
 
-With a Deepgram key, Nova answers in German using an AI (in development:
-the voice may still stutter). Without a key she is a **parrot** and repeats
-what you said.
+With a Deepgram key, Nova answers in German using an AI, usually about one
+second after you finish your question. Without a key she is a **parrot** and
+repeats what you said. Wi-Fi quality matters: the watch's antenna is weak, so
+at a bad spot Nova may be slow or the conversation may end.
 
 - Listening for "Hey Nova" happens **on the watch itself**. Only after "Hey
   Nova" is your voice sent to Deepgram, until the conversation ends.

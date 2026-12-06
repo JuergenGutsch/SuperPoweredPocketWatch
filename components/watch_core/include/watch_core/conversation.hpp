@@ -60,6 +60,9 @@ public:
     void reply_started(std::uint32_t now_ms);       // Thinking/Listening -> Talking
     void reply_finished(std::uint32_t now_ms);      // Talking -> Listening
     void barge_in(std::uint32_t now_ms);            // Talking -> Listening
+    // Something outside the microphone shows the exchange is alive (Deepgram sent
+    // text or audio, or our audio is still being uploaded): restart the idle timer.
+    void keep_alive(std::uint32_t now_ms);
 
     // Pocket mode, PWR press, errors: back to Off immediately.
     void cancel();

@@ -6,6 +6,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_wifi.h"
 #include "esp_timer.h"
 #include "nova_persona.hpp"
 #include "watch_core/ai_visuals.hpp"
@@ -27,12 +28,16 @@ constexpr float kReplyMaxGain = 32.0f;          // speech from the AFE is quiet;
 // AI mode
 constexpr std::size_t kUplinkBytes = Audio::kSampleRate * 2 * 10;    // 10 s backlog while connecting
 constexpr std::size_t kDownlinkBytes = Audio::kSampleRate * 2 * 60;  // 60 s of Nova's voice
-constexpr std::size_t kUplinkChunkBytes = 2048;                       // 64 ms per WebSocket message
+constexpr std::size_t kUplinkChunkBytes = 4096;                       // 128 ms per WebSocket message
 // The AFE output is quiet (speech ~ -50 dBFS rms, peaks -20..-45 dBFS), too
 // quiet for Deepgram to hear reliably. x8 = +18 dB; loud peaks clip slightly.
 constexpr float kUplinkGain = 8.0f;
 constexpr TickType_t kConnectTimeout = pdMS_TO_TICKS(12000);
 constexpr std::uint32_t kReplyStallMs = 3000;  // talking, buffer empty, no "done": assume done
+constexpr std::size_t kPrebufferBytes = Audio::kSampleRate * 2 * 3 / 10;  // 0.3 s before speaking starts
+constexpr std::uint32_t kPrebufferMaxMs = 600;   // ...but never wait longer than this
+constexpr std::uint32_t kRebufferAfterMs = 40;   // empty this long mid-answer -> pause and refill
+constexpr std::uint32_t kGapLogMs = 50;          // log gaps in the voice longer than this
 
 std::uint32_t now_ms() {
     return static_cast<std::uint32_t>(esp_timer_get_time() / 1000);
@@ -157,10 +162,17 @@ void VoiceSession::on_voice_frame(std::uint32_t now, std::span<const std::int16_
         Lock lock(mutex_);
         if (wake_word && conversation_.state() == watch_core::AiState::Off) {
             conversation_.wake(now);
+            server_alive_ms_ = 0;
             ignore_speech_until_ = now + kChimeDeafMs;
             woke = true;
         }
         const bool deaf = static_cast<std::int32_t>(now - ignore_speech_until_) < 0;
+        if (use_ai_ && ai_active_ && xStreamBufferBytesAvailable(uplink_) >= 2048) {
+            conversation_.keep_alive(now);  // Deepgram has not heard everything yet
+        }
+        if (use_ai_ && ai_active_ && server_alive_ms_ != 0) {
+            conversation_.keep_alive(server_alive_ms_);
+        }
         event = conversation_.audio_frame(now, speech && !deaf);
         recording = conversation_.recording();
     }
@@ -227,6 +239,9 @@ void VoiceSession::uplink_task(void* arg) {
     static std::int16_t chunk[kUplinkChunkBytes / 2];
     std::size_t sent_bytes = 0;
     int failed = 0;
+    int sends = 0;
+    std::uint32_t send_ms_total = 0;
+    std::uint32_t send_ms_max = 0;
     double peak_dbfs = -120.0;
     std::uint32_t last_report = now_ms();
     for (;;) {
@@ -239,24 +254,41 @@ void VoiceSession::uplink_task(void* arg) {
             const std::span<std::int16_t> samples(chunk, n / 2);
             watch_core::apply_gain(samples, kUplinkGain);  // the AFE output is very quiet
             peak_dbfs = std::max(peak_dbfs, static_cast<double>(watch_core::measure_level(samples).peak_dbfs));
+            const std::uint32_t t_send = now_ms();
             if (self->agent_.send_audio(samples)) {
                 sent_bytes += n;
             } else {
                 ++failed;
             }
+            const std::uint32_t took = now_ms() - t_send;
+            if (took > 300) {
+                wifi_ap_record_t ap{};
+                const int rssi = esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0;
+                ESP_LOGW(kTag, "slow upload: send took %lu ms (Wi-Fi signal %d dBm, internal RAM free %u KB)",
+                         static_cast<unsigned long>(took), rssi,
+                         static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+            }
+            ++sends;
+            send_ms_total += took;
+            send_ms_max = std::max(send_ms_max, took);
         }
         // otherwise: no conversation -> discard
 
         const std::uint32_t now = now_ms();
         if (now - last_report >= 10000) {
             if (sent_bytes > 0 || failed > 0) {
-                ESP_LOGI(kTag, "mic upload: %.1f s of audio in 10 s, %d failed sends, peak %.1f dBFS, backlog %u bytes",
-                         static_cast<double>(sent_bytes) / (Audio::kSampleRate * 2), failed,
+                ESP_LOGI(kTag, "mic upload: %.1f s of audio in 10 s (%d sends, avg %lu ms, max %lu ms), %d failed, peak %.1f dBFS, backlog %u bytes",
+                         static_cast<double>(sent_bytes) / (Audio::kSampleRate * 2), sends,
+                         static_cast<unsigned long>(sends > 0 ? send_ms_total / sends : 0),
+                         static_cast<unsigned long>(send_ms_max), failed,
                          peak_dbfs,
                          static_cast<unsigned>(xStreamBufferBytesAvailable(self->uplink_)));
             }
             sent_bytes = 0;
             failed = 0;
+            sends = 0;
+            send_ms_total = 0;
+            send_ms_max = 0;
             peak_dbfs = -120.0;
             last_report = now;
         }
@@ -269,6 +301,9 @@ void VoiceSession::on_agent_ready() {}
 
 void VoiceSession::on_agent_message(const watch_core::deepgram::ServerMessage& m) {
     using watch_core::deepgram::MessageType;
+    if (m.type != MessageType::Other || m.type_name != "LatencyReport") {
+        server_alive_ms_ = now_ms();  // Deepgram is answering (applied under the lock in on_voice_frame)
+    }
     switch (m.type) {
         case MessageType::ConversationText:
             if (m.role == "user") {
@@ -281,6 +316,7 @@ void VoiceSession::on_agent_message(const watch_core::deepgram::ServerMessage& m
             }
             break;
         case MessageType::UserStartedSpeaking: {
+            ESP_LOGI(kTag, "event UserStartedSpeaking");
             Lock lock(mutex_);
             if (conversation_.state() == watch_core::AiState::Talking) {
                 ESP_LOGI(kTag, "interrupted by you");
@@ -290,14 +326,17 @@ void VoiceSession::on_agent_message(const watch_core::deepgram::ServerMessage& m
             break;
         }
         case MessageType::AgentAudioDone:
+            ESP_LOGI(kTag, "event AgentAudioDone");
             agent_audio_done_ = true;
             break;
         default:
+            ESP_LOGI(kTag, "event %s", m.type_name.c_str());  // debugging: see what Deepgram reports
             break;
     }
 }
 
 void VoiceSession::on_agent_audio(std::span<const std::int16_t> samples) {
+    server_alive_ms_ = now_ms();
     if (barge_in_) {
         return;  // the interrupted answer's tail: drop it
     }
@@ -367,16 +406,59 @@ void VoiceSession::run_ai_conversation() {
 
     static std::int16_t chunk[kPlayChunk];
     std::uint32_t last_audio = now_ms();
+    // Jitter buffer: start speaking only when a little voice is buffered, so
+    // network hiccups don't cut the sound into pieces. If the buffer runs dry
+    // mid-answer, pause and refill instead of stuttering.
+    bool playing = false;
+    std::uint32_t buffering_since = 0;
+    int underruns = 0;
+    std::uint32_t longest_gap = 0;
     while (ai_active_ && !agent_closed_) {
         if (barge_in_) {
             drain_downlink();
             clear_scope();
             agent_audio_done_ = false;
             barge_in_ = false;
+            playing = false;
+            buffering_since = 0;
+        }
+        if (!playing) {
+            const std::size_t avail = xStreamBufferBytesAvailable(downlink_);
+            const std::uint32_t t = now_ms();
+            if (avail > 0 && buffering_since == 0) {
+                buffering_since = t;
+            }
+            if (avail >= kPrebufferBytes || (avail > 0 && (agent_audio_done_ || t - buffering_since >= kPrebufferMaxMs))) {
+                playing = true;
+                if (underruns > 0 || longest_gap > 0) {
+                    ESP_LOGI(kTag, "playback (re)starts with %u ms buffered", static_cast<unsigned>(avail / 32));
+                }
+            } else {
+                // Not playing yet: still check whether an answer just ended.
+                // (The lock must be released before sleeping, or this task would hold it
+                // nearly all the time and starve the UI and the audio loop.)
+                {
+                    Lock lock(mutex_);
+                    if (avail == 0 && conversation_.state() == watch_core::AiState::Talking &&
+                        (agent_audio_done_ || t - last_audio >= kReplyStallMs)) {
+                        conversation_.reply_finished(t);
+                        agent_audio_done_ = false;
+                        scope_.fill(0);
+                    }
+                }
+                vTaskDelay(pdMS_TO_TICKS(10));
+                continue;
+            }
         }
         const std::size_t got = xStreamBufferReceive(downlink_, chunk, sizeof(chunk), pdMS_TO_TICKS(30));
         const std::uint32_t now = now_ms();
         if (got > 0) {
+            const std::uint32_t gap = now - last_audio;
+            if (gap > kGapLogMs && state() == watch_core::AiState::Talking) {
+                ++underruns;
+                longest_gap = std::max(longest_gap, gap);
+                ESP_LOGW(kTag, "voice gap: %lu ms without data", static_cast<unsigned long>(gap));
+            }
             bool first = false;
             {
                 Lock lock(mutex_);
@@ -400,6 +482,11 @@ void VoiceSession::run_ai_conversation() {
             conversation_.reply_finished(now);
             agent_audio_done_ = false;
             scope_.fill(0);
+            playing = false;
+            buffering_since = 0;
+        } else if (conversation_.state() == watch_core::AiState::Talking && now - last_audio >= kRebufferAfterMs) {
+            playing = false;  // ran dry mid-answer: refill before going on
+            buffering_since = 0;
         }
     }
 
@@ -410,6 +497,7 @@ void VoiceSession::run_ai_conversation() {
     agent_.close();
     drain_downlink();
     clear_scope();
+    ESP_LOGI(kTag, "voice gaps this conversation: %d (longest %lu ms)", underruns, static_cast<unsigned long>(longest_gap));
     ESP_LOGI(kTag, "Nova disconnected after %.1f s (billed time)", static_cast<double>(now_ms() - t0) / 1000.0);
 }
 

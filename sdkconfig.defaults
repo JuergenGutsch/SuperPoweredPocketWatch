@@ -38,3 +38,14 @@ CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024
 # blocked while Nova's voice is being received (else: "Could not lock
 # ws-client within 1000 timeout" and lost audio).
 CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK=y
+
+# Per-task CPU statistics for main/cpu_monitor.cpp (performance debugging).
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+
+# TCP window / send buffer: the 5.7 KB default allows only ~4 packets in
+# flight, which throttles the voice streams when Wi-Fi acknowledgements arrive
+# in bursts. Buffers live in PSRAM (see TRY_ALLOCATE_WIFI_LWIP).
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=32768
+CONFIG_LWIP_TCP_WND_DEFAULT=32768
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=32

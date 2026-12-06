@@ -7,11 +7,16 @@ using namespace watch_core::deepgram;
 TEST(DeepgramProtocol, SettingsContainsOurChoices) {
     AgentConfig c;
     c.prompt = "Du bist Nova.";
+    c.listen_model = "flux-general-multi";
+    c.listen_version = "v2";
+    c.listen_language.clear();
+    c.listen_language_hints = {"de"};
     const std::string j = settings_json(c);
     EXPECT_EQ(j.rfind(R"({"type":"Settings")", 0), 0u);
     EXPECT_NE(j.find(R"("input":{"encoding":"linear16","sample_rate":16000})"), std::string::npos);
     EXPECT_NE(j.find(R"("output":{"encoding":"linear16","sample_rate":16000,"container":"none"})"), std::string::npos);
-    EXPECT_NE(j.find(R"("listen":{"provider":{"type":"deepgram","model":"nova-3","language":"de"}})"), std::string::npos);
+    EXPECT_NE(j.find(R"("listen":{"provider":{"type":"deepgram","version":"v2","model":"flux-general-multi","language_hints":["de"]}})"),
+              std::string::npos);
     EXPECT_NE(j.find(R"("think":{"provider":{"type":"anthropic","model":"claude-haiku-4-5"},"prompt":"Du bist Nova."})"),
               std::string::npos);
     EXPECT_NE(j.find(R"("speak":{"provider":{"type":"deepgram","model":"aura-2-viktoria-de"}})"), std::string::npos);
@@ -67,4 +72,14 @@ TEST(DeepgramProtocol, RejectsGarbage) {
     EXPECT_EQ(parse_server_message(R"({"role":"user"})").type, MessageType::Invalid);  // no type
     EXPECT_EQ(parse_server_message(R"({"type":"Welcome")").type, MessageType::Invalid);  // cut off
     EXPECT_EQ(parse_server_message(R"({"type":42})").type, MessageType::Invalid);
+}
+
+TEST(DeepgramProtocol, NovaListenSettingsStillSupported) {
+    AgentConfig c;
+    c.listen_model = "nova-3";
+    c.listen_version.clear();
+    c.listen_language = "de";
+    c.listen_language_hints.clear();
+    EXPECT_NE(settings_json(c).find(R"("listen":{"provider":{"type":"deepgram","model":"nova-3","language":"de"}})"),
+              std::string::npos);
 }

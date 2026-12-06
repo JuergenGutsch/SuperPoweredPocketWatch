@@ -74,3 +74,45 @@ void apply_gain(std::span<std::int16_t> samples, float gain) {
 }
 
 }  // namespace watch_core
+
+namespace watch_core {
+
+void apply_gain_soft(std::span<std::int16_t> samples, float gain) {
+    for (std::int16_t& s : samples) {
+        const float x = static_cast<float>(s) / 32768.0f * gain;
+        s = static_cast<std::int16_t>(std::lround(std::tanh(x) * 32767.0f));
+    }
+}
+
+}  // namespace watch_core
+
+namespace watch_core {
+
+float scope_level(std::span<const std::int16_t> samples) {
+    if (samples.empty()) {
+        return 0.0f;
+    }
+    double sum = 0.0;
+    for (const std::int16_t s : samples) {
+        const double v = static_cast<double>(s) / 32768.0;
+        sum += v * v;
+    }
+    const float rms = static_cast<float>(std::sqrt(sum / static_cast<double>(samples.size())));
+    return std::clamp(std::sqrt(rms / 0.12f), 0.0f, 1.0f);  // 0.12 rms (-18 dBFS) = full deflection
+}
+
+void make_synthetic_trace(float level, std::uint32_t now_ms, std::span<float> out, float amplitude_px) {
+    const std::size_t n = out.size();
+    const float t = static_cast<float>(now_ms) * 0.001f;
+    constexpr float kTwoPi = 2.0f * std::numbers::pi_v<float>;
+    for (std::size_t i = 0; i < n; ++i) {
+        const float x = n > 1 ? static_cast<float>(i) / static_cast<float>(n - 1) : 0.0f;  // 0..1
+        const float u = x * 2.0f - 1.0f;
+        const float taper = std::sqrt(std::max(0.0f, 1.0f - u * u));
+        const float wave = 0.6f * std::sin(kTwoPi * (3.0f * x - 2.3f * t)) +
+                           0.4f * std::sin(kTwoPi * (7.0f * x + 3.1f * t) + 1.3f);
+        out[i] = std::clamp(level, 0.0f, 1.0f) * wave * amplitude_px * taper;
+    }
+}
+
+}  // namespace watch_core

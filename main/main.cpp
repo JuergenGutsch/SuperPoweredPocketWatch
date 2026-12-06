@@ -23,6 +23,7 @@
 
 #include "ai_smoke_test.hpp"
 #include "audio.hpp"
+#include "cpu_monitor.hpp"
 #include "display.hpp"
 #include "bsp/esp-bsp.h"
 #include "driver/gpio.h"
@@ -159,6 +160,7 @@ VoiceSession g_voice;
 lv_obj_t* g_clock_screen = nullptr;
 watch_face::AiFace* g_ai_face = nullptr;
 bool g_ai_shown = false;
+std::uint32_t g_last_ai_ms = 0;  // last frame in which a conversation was active
 constexpr std::uint32_t kScreenMoveMs = 450;
 
 // Switches between the clock and Nova's oscilloscope; drives the scope.
@@ -195,11 +197,17 @@ void on_frame(lv_timer_t*) {
     }
     const auto ai_state = g_voice.state();
     if (ai_state != watch_core::AiState::Off && gesture == watch_core::ButtonGesture::ShortPress) {
-        g_voice.cancel();  // in AI mode a short press ends the conversation (screen stays on)
-        gesture = watch_core::ButtonGesture::None;
+        g_voice.cancel();  // a short press ends the conversation and switches the screen off
     }
     const bool was_pocket = g_screen.pocket_mode();
-    const std::uint32_t last_touch_ms = now_ms - lv_display_get_inactive_time(nullptr);
+    // A conversation keeps the screen on; it goes off 1 minute after the last
+    // conversation activity or on a PWR press (ScreenController::note_conversation).
+    if (ai_state != watch_core::AiState::Off) {
+        g_last_ai_ms = now_ms;
+        g_screen.note_conversation(now_ms);
+    }
+    const std::uint32_t inactive_ms = lv_display_get_inactive_time(nullptr);
+    const std::uint32_t last_touch_ms = now_ms - inactive_ms;
     const auto wanted = g_screen.update(now_ms, last_touch_ms, t.hour, gesture);
     if (g_screen.pocket_mode() != was_pocket) {
         ESP_LOGI(kTag, "pocket mode %s", g_screen.pocket_mode() ? "ON" : "off");
@@ -224,7 +232,9 @@ void on_frame(lv_timer_t*) {
         } else {
             display::set_brightness(wanted.brightness_percent);
         }
-        ESP_LOGI(kTag, "screen %s (%d%%)", wanted.on ? "on" : "off", wanted.brightness_percent);
+        ESP_LOGI(kTag, "screen %s (%d%%) [lvgl inactive %lu ms, last conversation %lu ms ago]", wanted.on ? "on" : "off",
+                 wanted.brightness_percent, static_cast<unsigned long>(inactive_ms),
+                 static_cast<unsigned long>(g_last_ai_ms != 0 ? now_ms - g_last_ai_ms : 0));
         g_display = wanted;
     }
     if (g_display.on && !ai_screen) {
@@ -241,6 +251,9 @@ constexpr bool kRunAudioSelfTest = false;
 
 // AI plan step 4, part 2: talk to Deepgram once after boot (temporary).
 constexpr bool kRunAiSmokeTest = false;
+
+// Performance debugging: log CPU use per task every 5 s.
+constexpr bool kRunCpuMonitor = true;
 
 void chime_task(void*) {
     const auto chime = watch_core::make_chime(Audio::kSampleRate, Audio::kChimeAmplitude);
@@ -295,6 +308,9 @@ void start_voice() {
     log_internal_ram("after wake word");
     if (kRunAiSmokeTest) {
         ai_smoke_test::start(g_audio);
+    }
+    if (kRunCpuMonitor) {
+        cpu_monitor::start();
     }
 }
 

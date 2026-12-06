@@ -17,6 +17,7 @@ struct DisplayState {
 
 struct DisplayPolicy {
     std::uint32_t timeout_ms = 20'000;  // screen off after this much inactivity
+    std::uint32_t conversation_timeout_ms = 60'000;  // after a conversation with Nova: screen off after this much quiet
     int day_brightness = 80;
     int night_brightness = 25;
     int night_start_hour = 22;  // night is [start, end), may wrap past midnight

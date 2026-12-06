@@ -28,4 +28,18 @@ float normalize_gain(std::span<const std::int16_t> samples, float target_peak = 
 // Multiplies all samples by `gain`, clipping at full scale.
 void apply_gain(std::span<std::int16_t> samples, float gain);
 
+// Like apply_gain, but loud parts are compressed smoothly (tanh) instead of
+// clipped: quiet speech gets the full gain, peaks approach full scale without
+// the harsh distortion that hurts speech recognition.
+void apply_gain_soft(std::span<std::int16_t> samples, float gain);
+
+// --- Fake oscilloscope (cheap to draw: only the loudness of Nova's voice is used) ---
+
+// Loudness 0..1 of a piece of audio (RMS, compressed so quiet speech still shows).
+float scope_level(std::span<const std::int16_t> samples);
+
+// A lively synthetic wave (two scrolling sine waves, tapered to the ends) whose
+// height follows `level` (0..1). `out` = vertical pixel offsets, + = up.
+void make_synthetic_trace(float level, std::uint32_t now_ms, std::span<float> out, float amplitude_px);
+
 }  // namespace watch_core

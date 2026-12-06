@@ -41,10 +41,21 @@ std::string settings_json(const AgentConfig& c) {
     j += std::to_string(c.input_sample_rate);
     j += R"(},"output":{"encoding":"linear16","sample_rate":)";
     j += std::to_string(c.output_sample_rate);
-    j += R"(,"container":"none"}},"agent":{"listen":{"provider":{"type":"deepgram","model":)";
-    j += quoted(c.listen_model);
-    j += R"(,"language":)";
-    j += quoted(c.listen_language);
+    j += R"(,"container":"none"}},"agent":{"listen":{"provider":{"type":"deepgram")";
+    if (!c.listen_version.empty()) {
+        j += R"(,"version":)" + quoted(c.listen_version);
+    }
+    j += R"(,"model":)" + quoted(c.listen_model);
+    if (!c.listen_language.empty()) {
+        j += R"(,"language":)" + quoted(c.listen_language);
+    }
+    if (!c.listen_language_hints.empty()) {
+        j += R"(,"language_hints":[)";
+        for (std::size_t i = 0; i < c.listen_language_hints.size(); ++i) {
+            j += (i > 0 ? "," : "") + quoted(c.listen_language_hints[i]);
+        }
+        j += "]";
+    }
     j += R"(}},"think":{"provider":{"type":)";
     j += quoted(c.think_provider);
     j += R"(,"model":)";

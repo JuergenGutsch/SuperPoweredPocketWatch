@@ -55,6 +55,7 @@ private:
     std::string settings_;
     std::string headers_;
     std::atomic<bool> ready_{false};
+    std::atomic<int> senders_{0};  // send_audio/send_text calls in progress (close() waits for them)
 
     // Reassembly of messages split over several events.
     std::string text_;

@@ -103,7 +103,7 @@ speaking, it returns to the clock.
   no "falling behind" of the mic feed while connected; ~39 KB internal RAM
   free while connected (Wi-Fi idle — TLS streaming in step 4 needs more).
 
-### 4. Deepgram Voice Agent connection — *in progress (paused 2026-12-05)*
+### 4. Deepgram Voice Agent connection — *done, 2026-12-06*
 
 **Decisions (user, 2026-12-05):** German; think = Anthropic `claude-haiku-4-5`
 (Deepgram "Standard" tier, ~$0.075/min of open connection, $200 credit ≈
@@ -115,38 +115,63 @@ header `Authorization: Token <key>` works. Welcome → send Settings →
 SettingsApplied → binary PCM up/down. linear16 16 kHz in and out (Aura,
 container "none") works. KeepAlive `{"type":"KeepAlive"}` every 8 s when not
 sending audio; max session 2 h. Events used: ConversationText (role
-user/assistant), UserStartedSpeaking (barge-in), AgentAudioDone.
+user/assistant), UserStartedSpeaking (barge-in), AgentAudioDone. Other events
+seen: History, LatencyReport (arrives ~4x/s, ignored).
+Flux (`flux-general-multi`, Settings `version:"v2"` + `language_hints`) is
+supported by `settings_json` but gave **no transcripts** in our one test —
+we stay on `nova-3`.
 
 **Done:**
 - `watch_core/deepgram_protocol` (pure, tested): Settings JSON, small JSON reader.
 - `main/deepgram_agent.cpp`: WebSocket (esp_websocket_client, TLS with cert
-  bundle), key only in the header, never logged.
+  bundle), key only in the header, never logged. `close()` waits for a send in
+  progress (the upload task used a deleted client → crash).
 - `Conversation` remote mode (server decides end of turn), barge-in,
-  5-minute hard limit per conversation (cost guard).
+  5-minute hard limit (cost guard), `keep_alive()`: Deepgram text/audio and a
+  non-empty upload backlog restart the 20 s idle timer (before, the
+  conversation ended while the answer was still on its way).
 - `VoiceSession` AI mode: mic → upload buffer (10 s backlog while
-  connecting, x8 gain) → Deepgram; Nova's voice → download buffer → speaker +
-  oscilloscope; parrot stays as fallback without a key.
-- Smoke test (`main/ai_smoke_test.cpp`, `kRunAiSmokeTest`, off): text in →
-  spoken answer; verified: ready 3.4 s after connect start, first audio 1.1 s.
+  connecting, x8 gain) → Deepgram; Nova's voice → jitter buffer (starts after
+  ~0.3 s buffered) → speaker + oscilloscope; parrot stays as fallback.
+- Fake oscilloscope: synthetic double sine wave, height follows Nova's
+  loudness (`scope_level`, `make_synthetic_trace`), one 40-point line. The old
+  real-waveform version (2 thick lines, 64 points) took a whole core.
+- Screen in AI mode: stays on during a conversation and for 1 minute
+  afterwards; a short PWR press ends the conversation and switches the screen
+  off (`ScreenController::note_conversation`).
 - Memory: `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024` + mbedTLS in PSRAM →
-  ~50 KB internal RAM free with AI mode; WebSocket task fits now.
+  ~33 KB internal RAM free while connected.
 - Volume: speaker 80 % (= −10 dB), chime amplitude lowered to keep it the same.
 - `CONFIG_ESP_WS_CLIENT_SEPARATE_TX_LOCK=y`: upload was blocked while
   receiving ("Could not lock ws-client").
 
-**Open (next session):**
-1. **Performance (user: "Nova is stuttering, playback and UI animations
-   interrupted"):** core 0 carries mic feed + AEC (prio 8), playback (7),
-   LVGL (6), Wi-Fi/lwIP and TLS receive. Ideas: move the WebSocket/uplink work
-   and LVGL off core 0 where possible, lower the oscilloscope frame rate,
-   bigger playback chunks / pre-buffer before starting to talk, check Wi-Fi
-   task core (`CONFIG_ESP_WIFI_TASK_CORE_ID`), lwIP tcpip core affinity,
-   measure per-task CPU (FreeRTOS run-time stats).
-2. Speech recognized late in the first test (40 s); x8 uplink gain added —
-   not yet verified. Check the "mic upload" log line (sent seconds, peak dBFS).
-3. Barge-in not yet seen working; watch for Nova interrupting herself (echo).
+**Lessons from the performance work (2026-12-06):**
+- **Wi-Fi modem sleep** delays every TCP packet to the next beacon (~100 ms):
+  mic upload ran at 44 % of real time. Fix: `esp_wifi_set_ps(WIFI_PS_NONE)`
+  while a conversation is active (`wifi_link.cpp`), power saving back on after.
+- The watch sees the router at only **−70 … −76 dBm** (small antenna in the
+  aluminium case; the same router is fine for laptops). Mitigations: all-channel
+  scan connecting to the strongest AP (the network is a mesh), TX power 20 dBm,
+  send timeout 8 s (a 1 s stall used to kill the connection), 32 KB TCP
+  window/send buffer.
+- **A task must not sleep while holding the shared mutex** (`vTaskDelay` inside
+  a `Lock` in the playback loop starved the UI and the mic loop).
+- Never take that mutex in the WebSocket callback path; use atomics
+  (`server_alive_ms_`).
+- Measured (run 14, 7 turns): answer 0.9–1.8 s after the question, 3 voice gaps
+  ≤ 325 ms, no disconnects.
+
+**Open:**
+1. Idle load with the wake word listening: core 0 ≈ 100 %, core 1 ≈ 70 %
+   (clock face ≈ 35 % of a core, AFE feed ≈ 60 %). Wasteful and fragile.
+2. Wi-Fi sometimes needs up to ~50 s to join (router ignores auth requests at
+   weak signal). A "Hey Nova" in that window ends with the "sorry" tone.
+3. A Wi-Fi drop mid-conversation ends the conversation (no reconnect).
 4. Model Improvement Program opt-out (`mip_opt_out`) — decide with the user.
-- **Done when:** a spoken question gets a spoken answer, smoothly.
+5. Remove temporary instrumentation: `main/cpu_monitor.*` (`kRunCpuMonitor`),
+   `main/ai_smoke_test.*`, the per-event debug log in `VoiceSession`.
+- **Done when:** a spoken question gets a spoken answer, smoothly. ✔ (verified
+  2026-12-06)
 
 ### 5. AI mode UI and timeout — *done (with parrot mode), 2026-12-05*
 - Implemented: `watch_core::Conversation` (states Off/Listening/Thinking/

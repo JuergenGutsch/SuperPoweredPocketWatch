@@ -120,3 +120,13 @@ void Conversation::cancel() {
 }
 
 }  // namespace watch_core
+
+namespace watch_core {
+
+void Conversation::keep_alive(std::uint32_t now_ms) {
+    if (state_ != AiState::Off && static_cast<std::int32_t>(now_ms - last_activity_) > 0) {
+        last_activity_ = now_ms;  // never moves the timer backwards
+    }
+}
+
+}  // namespace watch_core

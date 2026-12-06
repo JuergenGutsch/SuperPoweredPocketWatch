@@ -50,7 +50,6 @@ AiFace::AiFace() {
     lv_image_set_src(bg, &background_dsc_);
     lv_obj_set_pos(bg, 0, 0);
 
-    glow_ = make_line(screen_, 7, LV_OPA_20);
     trace_ = make_line(screen_, 2, LV_OPA_COVER);
 
     init_dsc(lamp_dsc_, scope_lamp_lit_bin_start, assets::kLampLitSize, assets::kLampLitSize,
@@ -70,17 +69,20 @@ void AiFace::set_trace(const std::array<float, kTracePoints>& y) {
         points_[i].x = kMargin + static_cast<float>(i) * (2.0f * assets::kTraceHalfWidth) / (kTracePoints - 1);
         points_[i].y = kLineH / 2.0f - y[i];  // screen y grows downwards
     }
-    lv_line_set_points(glow_, points_.data(), kTracePoints);
     lv_line_set_points(trace_, points_.data(), kTracePoints);
 }
 
 void AiFace::show(watch_core::AiState state, std::uint32_t now_ms, std::span<const std::int16_t> recent_audio) {
     if (state == watch_core::AiState::Talking) {
+        // Fake oscilloscope: cheap to draw, follows how loud Nova is (fast attack, slower decay).
+        const float target = watch_core::scope_level(recent_audio);
+        level_ += (target - level_) * (target > level_ ? 0.6f : 0.25f);
         std::array<float, kTracePoints> y{};
-        watch_core::make_trace(recent_audio, y, static_cast<float>(assets::kTraceAmplitude));
+        watch_core::make_synthetic_trace(level_, now_ms, y, static_cast<float>(assets::kTraceAmplitude));
         set_trace(y);
         trace_flat_ = false;
     } else if (!trace_flat_) {
+        level_ = 0.0f;
         std::array<float, kTracePoints> flat{};
         set_trace(flat);
         trace_flat_ = true;

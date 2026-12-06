@@ -5,6 +5,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "lwip/sockets.h"
 
 #if __has_include("ai_secrets.h")
 #include "ai_secrets.h"
@@ -25,6 +26,31 @@ constexpr std::size_t kMaxTextMessage = 16 * 1024;
 
 unsigned internal_kb() {
     return static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024);
+}
+
+// The WebSocket library has no TCP_NODELAY option. Without it small packets
+// wait for the previous one to be acknowledged (Nagle + delayed ACK): ~150 ms
+// per microphone chunk, less than real time. So find our TLS connection (the
+// only open TCP socket to port 443) and switch the delay off.
+void disable_nagle_on_tls_socket() {
+    int fixed = 0;
+    for (int fd = LWIP_SOCKET_OFFSET; fd < LWIP_SOCKET_OFFSET + CONFIG_LWIP_MAX_SOCKETS; ++fd) {
+        sockaddr_storage peer{};
+        socklen_t len = sizeof(peer);
+        if (lwip_getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &len) != 0) {
+            continue;
+        }
+        // sin_port and sin6_port are at the same offset
+        const auto port = ntohs(reinterpret_cast<sockaddr_in*>(&peer)->sin_port);
+        if (port != 443) {
+            continue;
+        }
+        const int on = 1;
+        if (lwip_setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on)) == 0) {
+            ++fixed;
+        }
+    }
+    ESP_LOGI(kTag, "TCP_NODELAY set on %d socket(s)", fixed);
 }
 }  // namespace
 
@@ -81,6 +107,10 @@ void DeepgramAgent::close() {
         return;
     }
     ready_ = false;
+    // A send may be in progress in the upload task; it ends within its 8 s timeout.
+    for (int waited = 0; senders_.load() > 0 && waited < 9000; waited += 10) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
     if (esp_websocket_client_is_connected(client_)) {
         esp_websocket_client_close(client_, pdMS_TO_TICKS(2000));
     }
@@ -91,13 +121,19 @@ void DeepgramAgent::close() {
     ESP_LOGI(kTag, "closed (internal RAM free: %u KB)", internal_kb());
 }
 
+// 8 s: a short Wi-Fi hiccup (weak signal) must not tear the connection down.
 bool DeepgramAgent::send_audio(std::span<const std::int16_t> samples) {
-    if (!ready_ || client_ == nullptr) {
-        return false;
+    // close() destroys the client from another task. Announce the send first, then
+    // check ready_: close() clears ready_ and waits until no send is running.
+    senders_.fetch_add(1);
+    bool ok = false;
+    if (ready_ && client_ != nullptr) {
+        const int bytes = static_cast<int>(samples.size_bytes());
+        ok = esp_websocket_client_send_bin(client_, reinterpret_cast<const char*>(samples.data()), bytes,
+                                           pdMS_TO_TICKS(8000)) == bytes;
     }
-    const int bytes = static_cast<int>(samples.size_bytes());
-    return esp_websocket_client_send_bin(client_, reinterpret_cast<const char*>(samples.data()), bytes,
-                                         pdMS_TO_TICKS(1000)) == bytes;
+    senders_.fetch_sub(1);
+    return ok;
 }
 
 bool DeepgramAgent::send_text(const std::string& json) {
@@ -114,6 +150,7 @@ void DeepgramAgent::on_event(void* arg, esp_event_base_t, int32_t id, void* data
     switch (id) {
         case WEBSOCKET_EVENT_CONNECTED:
             ESP_LOGI(kTag, "connected (internal RAM free: %u KB)", internal_kb());
+            disable_nagle_on_tls_socket();
             break;
         case WEBSOCKET_EVENT_DATA:
             self->handle_data(*ev);

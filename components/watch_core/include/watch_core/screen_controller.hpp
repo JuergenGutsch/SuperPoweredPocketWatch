@@ -28,6 +28,14 @@ public:
     DisplayState update(std::uint32_t now_ms, std::uint32_t last_touch_ms, int local_hour,
                         ButtonGesture pwr = ButtonGesture::None);
 
+    // Call every frame while a conversation with Nova is active. The screen then
+    // stays on until `conversation_timeout_ms` (1 min) after the last such call
+    // -- or until PWR is pressed.
+    void note_conversation(std::uint32_t now_ms) {
+        conversation_seen_ = true;
+        last_conversation_ms_ = now_ms;
+    }
+
     bool pocket_mode() const { return pocket_; }
     bool touch_enabled() const { return !pocket_; }
 
@@ -39,6 +47,8 @@ private:
     bool forced_off_ = false;         // switched off by PWR; stays off until touch/PWR
     std::uint32_t forced_off_at_ = 0;
     std::uint32_t awake_since_ms_;    // start of the current "on" period (button wake)
+    bool conversation_seen_ = false;
+    std::uint32_t last_conversation_ms_ = 0;
     DisplayState last_{true, policy_.day_brightness};
 };
 

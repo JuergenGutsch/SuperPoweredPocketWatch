@@ -11,14 +11,19 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace watch_core::deepgram {
 
 struct AgentConfig {
     int input_sample_rate = 16000;
     int output_sample_rate = 16000;
+    // Speech recognition. Flux (version "v2") has end-of-turn detection built in;
+    // nova-3 never reported the end of a turn while audio kept streaming.
     std::string listen_model = "nova-3";
-    std::string listen_language = "de";
+    std::string listen_version;                   // "v2" for Flux; empty = omit
+    std::string listen_language = "de";           // Nova models; Flux: leave empty
+    std::vector<std::string> listen_language_hints;  // Flux multilingual only, e.g. {"de"}
     std::string think_provider = "anthropic";
     std::string think_model = "claude-haiku-4-5";
     std::string prompt;

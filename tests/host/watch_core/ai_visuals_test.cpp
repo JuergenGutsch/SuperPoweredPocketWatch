@@ -90,3 +90,58 @@ TEST(AiVisuals, ApplyGainClips) {
     apply_gain(s, 2.0f);
     EXPECT_EQ(s, (std::vector<std::int16_t>{2000, -2000, 32767, -32768}));
 }
+
+TEST(AiVisuals, SoftGainIsLinearWhenQuietAndNeverClips) {
+    std::vector<std::int16_t> s{100, -100, 1000, 30000, -30000, 32767, -32768};
+    apply_gain_soft(s, 8.0f);
+    EXPECT_NEAR(s[0], 800, 8);    // quiet: full gain (tanh is ~linear)
+    EXPECT_NEAR(s[1], -800, 8);
+    EXPECT_LT(s[2], 8000);        // already compressed a little
+    EXPECT_GT(s[2], 7000);
+    for (std::size_t i = 3; i < s.size(); ++i) {
+        EXPECT_LE(std::abs(s[i]), 32767);
+    }
+    EXPECT_GT(s[3], 32000);       // loud: close to full scale, but smooth
+    EXPECT_LT(s[4], -32000);
+}
+
+TEST(AiVisuals, SoftGainIsMonotonic) {
+    std::vector<std::int16_t> s;
+    for (int v = -32000; v <= 32000; v += 1000) s.push_back(static_cast<std::int16_t>(v));
+    auto out = s;
+    apply_gain_soft(out, 8.0f);
+    for (std::size_t i = 1; i < out.size(); ++i) EXPECT_GE(out[i], out[i - 1]);
+}
+
+TEST(AiVisuals, ScopeLevelFollowsLoudness) {
+    EXPECT_FLOAT_EQ(scope_level({}), 0.0f);
+    EXPECT_FLOAT_EQ(scope_level(std::vector<std::int16_t>(256, 0)), 0.0f);
+    std::vector<std::int16_t> quiet(256, 300), medium(256, 1500), loud(256, 20000);
+    const float q = scope_level(quiet), m = scope_level(medium), l = scope_level(loud);
+    EXPECT_GT(q, 0.0f);
+    EXPECT_LT(q, m);
+    EXPECT_LT(m, l);
+    EXPECT_FLOAT_EQ(l, 1.0f);  // capped
+}
+
+TEST(AiVisuals, SyntheticTraceIsFlatWhenSilentAndBoundedWhenLoud) {
+    std::vector<float> y(40);
+    make_synthetic_trace(0.0f, 1234, y, 90.0f);
+    for (float v : y) EXPECT_FLOAT_EQ(v, 0.0f);
+    make_synthetic_trace(1.0f, 1234, y, 90.0f);
+    float peak = 0.0f;
+    for (float v : y) {
+        EXPECT_LE(std::fabs(v), 90.0f);
+        peak = std::max(peak, std::fabs(v));
+    }
+    EXPECT_GT(peak, 30.0f);                // visibly deflected
+    EXPECT_NEAR(y.front(), 0.0f, 1e-3);    // tapered at both ends
+    EXPECT_NEAR(y.back(), 0.0f, 1e-3);
+}
+
+TEST(AiVisuals, SyntheticTraceMovesOverTime) {
+    std::vector<float> a(40), b(40);
+    make_synthetic_trace(1.0f, 1000, a, 90.0f);
+    make_synthetic_trace(1.0f, 1100, b, 90.0f);
+    EXPECT_NE(a, b);
+}

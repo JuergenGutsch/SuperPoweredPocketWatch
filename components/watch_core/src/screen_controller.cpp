@@ -30,7 +30,11 @@ DisplayState ScreenController::update(std::uint32_t now_ms, std::uint32_t last_t
     }
 
     const std::uint32_t last_activity = after(last_touch_ms, awake_since_ms_) ? last_touch_ms : awake_since_ms_;
-    return last_ = policy_.evaluate(now_ms - last_activity, local_hour);
+    DisplayState state = policy_.evaluate(now_ms - last_activity, local_hour);
+    if (!state.on && conversation_seen_ && now_ms - last_conversation_ms_ < policy_.conversation_timeout_ms) {
+        state = policy_.evaluate(0, local_hour);  // still within the longer "after a conversation" time
+    }
+    return last_ = state;
 }
 
 }  // namespace watch_core

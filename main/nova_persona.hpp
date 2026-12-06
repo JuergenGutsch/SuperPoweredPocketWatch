@@ -7,8 +7,8 @@
 
 inline watch_core::deepgram::AgentConfig nova_agent_config() {
     watch_core::deepgram::AgentConfig c;
-    c.listen_model = "nova-3";        // speech-to-text
-    c.listen_language = "de";
+    // Speech-to-text: nova-3 German (AgentConfig defaults; Flux gave no transcripts);
+    // (Flux multilingual needs listen_version "v2" + language_hints.)
     c.think_provider = "anthropic";   // runs at Deepgram, no extra key needed
     c.think_model = "claude-haiku-4-5";
     c.speak_model = "aura-2-viktoria-de";  // female German voice, "warm, cheerful"
