@@ -41,7 +41,9 @@
 #include "watch_core/build_time.hpp"
 #include "watch_core/button_gesture.hpp"
 #include "watch_core/screen_controller.hpp"
+#include "watch_core/view_navigator.hpp"
 #include "watch_face/ai_face.hpp"
+#include "watch_face/status_face.hpp"
 #include "watch_face/watch_face.hpp"
 
 extern "C" const char* firmware_build_date();
@@ -163,6 +165,112 @@ bool g_ai_shown = false;
 std::uint32_t g_last_ai_ms = 0;  // last frame in which a conversation was active
 constexpr std::uint32_t kScreenMoveMs = 450;
 
+// ---- Status view: swipe the clock left to open it, right to go back ----
+
+watch_core::ViewNavigator g_views;
+watch_face::StatusFace* g_status_face = nullptr;
+std::uint32_t g_status_read_ms = 0;
+constexpr std::uint32_t kSwipeMoveMs = 300;
+constexpr std::uint32_t kStatusRefreshMs = 1000;
+// "Hey Nova" processing takes much of the CPU; it pauses while a view slides,
+// otherwise the slide has only 2-4 frames.
+constexpr std::uint32_t kListenPauseMs = 700;
+std::uint32_t g_listen_again_ms = 0;
+
+void refresh_status(std::uint32_t now_ms) {
+    const auto power = g_pmic.read_power();
+    g_status_face->show(power, watch_core::status_text(power, wifi_link::status()));
+    g_status_read_ms = now_ms;
+}
+
+// Redrawing the layered clock takes ~200 ms, far too slow to slide. So during
+// a swipe we slide a still picture of it (kept in PSRAM) and bring the live
+// clock back when the slide has finished.
+lv_obj_t* g_still_screen = nullptr;
+lv_obj_t* g_still_image = nullptr;
+lv_draw_buf_t* g_still_buffer = nullptr;
+
+// Takes a fresh picture of the clock. False if there is no memory for it.
+bool take_clock_still() {
+    g_face->show(now());
+    if (g_still_buffer == nullptr ||
+        lv_snapshot_take_to_draw_buf(g_clock_screen, LV_COLOR_FORMAT_RGB565, g_still_buffer) != LV_RESULT_OK) {
+        return false;
+    }
+    lv_image_set_src(g_still_image, g_still_buffer);  // same buffer, new picture
+    lv_obj_invalidate(g_still_image);
+    return true;
+}
+
+void create_clock_still() {
+    g_still_screen = lv_obj_create(nullptr);
+    lv_obj_set_scrollable(g_still_screen, false);
+    g_still_image = lv_image_create(g_still_screen);
+    g_still_buffer = lv_draw_buf_create(BSP_LCD_H_RES, BSP_LCD_V_RES, LV_COLOR_FORMAT_RGB565, 0);
+    // No picture yet: drawing needs more stack than app_main has. It is taken at
+    // the first swipe, on the LVGL task.
+    // Slid back onto the picture: now switch to the live clock.
+    lv_obj_add_event_cb(
+        g_still_screen,
+        [](lv_event_t*) {
+            if (g_views.view() == watch_core::View::Clock && !g_ai_shown) {
+                lv_screen_load(g_clock_screen);
+            }
+        },
+        LV_EVENT_SCREEN_LOADED, nullptr);
+}
+
+// Called after g_views changed because of a swipe.
+void show_swiped_view() {
+    g_listen_again_ms = lv_tick_get() + kListenPauseMs;
+    g_wake.set_enabled(false);  // resumed by on_frame
+    const bool still = take_clock_still();
+    if (g_views.view() == watch_core::View::Status) {
+        wifi_link::request(watch_core::WifiClient::StatusView);  // connect while the view is open
+        refresh_status(lv_tick_get());
+        if (still) {
+            lv_screen_load(g_still_screen);  // looks the same; the status page slides over it
+        }
+        lv_screen_load_anim(g_status_face->screen(), LV_SCREEN_LOAD_ANIM_OVER_LEFT, kSwipeMoveMs, 0, false);
+    } else {
+        wifi_link::release(watch_core::WifiClient::StatusView);
+        lv_screen_load_anim(still ? g_still_screen : g_clock_screen, LV_SCREEN_LOAD_ANIM_OUT_RIGHT, kSwipeMoveMs, 0,
+                            false);
+    }
+}
+
+// Leaves the status view without a swipe (screen dark, or Nova takes over).
+void close_status_view() {
+    if (g_views.reset()) {
+        wifi_link::release(watch_core::WifiClient::StatusView);
+    }
+}
+
+// Swipes are measured from touch-down to lift. (LVGL's own gesture detection
+// never fires here: the touch driver only reads on interrupts, and every read
+// without movement resets LVGL's distance count.)
+void on_touch(lv_event_t* e) {
+    static lv_point_t start{};
+    static bool allowed = false;
+    lv_indev_t* touch = lv_indev_active();
+    if (touch == nullptr) {
+        return;
+    }
+    lv_point_t point{};
+    lv_indev_get_point(touch, &point);
+    if (lv_event_get_code(e) == LV_EVENT_PRESSED) {
+        start = point;
+        allowed = g_display.on && !g_ai_shown;  // the touch that wakes the screen does not swipe
+        return;
+    }
+    const int dx = point.x - start.x;
+    const int dy = point.y - start.y;
+    const auto swipe = watch_core::detect_swipe(dx, dy);
+    if (swipe && g_views.swipe(*swipe, allowed && !g_ai_shown)) {
+        show_swiped_view();
+    }
+}
+
 // Switches between the clock and Nova's oscilloscope; drives the scope.
 // Returns true while the AI screen is showing (the clock is then not drawn).
 bool update_ai_screen(std::uint32_t now_ms, watch_core::AiState state) {
@@ -215,9 +323,13 @@ void on_frame(lv_timer_t*) {
             g_voice.cancel();
         }
     }
-    g_wake.set_enabled(!g_screen.pocket_mode());  // no listening in the pocket
+    g_wake.set_enabled(!g_screen.pocket_mode() && now_ms >= g_listen_again_ms);  // no listening in the pocket
 
-    const bool ai_screen = update_ai_screen(now_ms, g_voice.state());
+    const auto screen_state = g_voice.state();
+    if (screen_state != watch_core::AiState::Off) {
+        close_status_view();  // after the conversation we return to the clock
+    }
+    const bool ai_screen = update_ai_screen(now_ms, screen_state);
 
     if (g_pending_brightness >= 0) {  // the fresh frame has been drawn by now
         display::set_brightness(g_pending_brightness);
@@ -236,9 +348,17 @@ void on_frame(lv_timer_t*) {
                  wanted.brightness_percent, static_cast<unsigned long>(inactive_ms),
                  static_cast<unsigned long>(g_last_ai_ms != 0 ? now_ms - g_last_ai_ms : 0));
         g_display = wanted;
+        if (!wanted.on && g_views.view() == watch_core::View::Status) {
+            close_status_view();  // a pocket watch wakes up showing the time
+            lv_screen_load(g_clock_screen);
+        }
     }
     if (g_display.on && !ai_screen) {
-        g_face->show(t);  // skip all drawing while dark or in AI mode
+        if (g_views.view() == watch_core::View::Clock) {
+            g_face->show(t);  // skip all drawing while dark or in AI mode
+        } else if (now_ms - g_status_read_ms >= kStatusRefreshMs) {
+            refresh_status(now_ms);
+        }
     }
 }
 
@@ -327,6 +447,10 @@ extern "C" void app_main(void) {
     if (g_pmic.begin(bus)) {
         g_pmic.log_status();
         g_pmic.set_hard_power_off_hold(kHardPowerOffHoldSeconds);
+        g_pmic.enable_battery_measurement();
+        const auto power = g_pmic.read_power();
+        ESP_LOGI(kTag, "power: USB %d, battery %d, charge state %d, %d %%, %d mV", power.usb, power.battery,
+                 static_cast<int>(power.charge), power.percent, power.millivolts);
     }
     init_clock();
     init_pwr_button();
@@ -344,8 +468,15 @@ extern "C" void app_main(void) {
     g_face = &face;
     static watch_face::AiFace ai_face;  // its own screen, shown in AI mode
     g_ai_face = &ai_face;
+    static watch_face::StatusFace status_face;
+    g_status_face = &status_face;
+    for (lv_obj_t* screen : {g_clock_screen, status_face.screen()}) {
+        lv_obj_add_event_cb(screen, on_touch, LV_EVENT_PRESSED, nullptr);
+        lv_obj_add_event_cb(screen, on_touch, LV_EVENT_RELEASED, nullptr);
+    }
     g_screen = watch_core::ScreenController({}, lv_tick_get());
     face.show(now());
+    create_clock_still();
     lv_timer_create(on_frame, kFrameMs, nullptr);
     bsp_display_unlock();
     ESP_LOGI(kTag, "watch face running");

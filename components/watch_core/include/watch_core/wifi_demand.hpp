@@ -14,7 +14,7 @@
 
 namespace watch_core {
 
-enum class WifiClient : std::uint8_t { TimeSync = 0, Assistant = 1 };
+enum class WifiClient : std::uint8_t { TimeSync = 0, Assistant = 1, StatusView = 2 };
 
 class WifiDemand {
 public:

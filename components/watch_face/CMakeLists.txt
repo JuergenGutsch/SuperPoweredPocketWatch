@@ -5,6 +5,7 @@
 # and tools/render_oscilloscope.py (Nova's AI-mode screen, scope_*).
 idf_component_register(SRCS "src/watch_face.cpp"
                             "src/ai_face.cpp"
+                            "src/status_face.cpp"
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "generated"
                        REQUIRES watch_core

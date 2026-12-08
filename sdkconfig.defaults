@@ -21,6 +21,11 @@ CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 
 # Let LVGL use the system heap (and therefore PSRAM) instead of a fixed pool.
 CONFIG_LV_USE_CLIB_MALLOC=y
+# Larger fonts for the status view
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_FONT_MONTSERRAT_28=y
+# Still picture of the clock for smooth swiping
+CONFIG_LV_USE_SNAPSHOT=y
 
 # Wake word "Hey Nova" (ESP-SR WakeNet10), stored in the "model" partition
 CONFIG_SR_WN_WN10_HEYNOVA=y
@@ -49,3 +54,10 @@ CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=32768
 CONFIG_LWIP_TCP_WND_DEFAULT=32768
 CONFIG_LWIP_TCP_RECVMBOX_SIZE=32
+
+# Drawing speed (the clock artwork is large): optimise for speed, quad flash,
+# and run code + constant data (artwork) from the octal PSRAM instead of flash.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
+CONFIG_SPIRAM_RODATA=y

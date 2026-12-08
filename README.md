@@ -47,6 +47,18 @@ plug in again to fix it).
 - **At night** (22:00 – 07:00) the screen is **dimmer**, so it doesn't dazzle
   you in the dark.
 
+### Status view
+
+**Swipe the clock to the left** to see the watch's status; **swipe right** to
+return to the clock.
+
+- **Battery:** charge level, whether it is charging, and its voltage.
+- **USB:** whether a USB cable is supplying power.
+- **Wi-Fi:** network name, signal strength and the watch's address. Wi-Fi is
+  switched on while this view is open (connecting takes a few seconds).
+
+When the screen switches off, the watch goes back to the clock.
+
 ### Nova, the voice assistant
 
 The watch listens for its name: say **"Hey Nova"** in a normal voice from

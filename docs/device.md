@@ -123,6 +123,18 @@ BSP API: `bsp_audio_init()`, `bsp_audio_codec_speaker_init()`, `bsp_audio_codec_
   false triggers during normal talk (first test, 2026-12-05). Screen wakes
   ~50 ms after detection.
 
+## Drawing performance [measured 2026-12-08]
+
+- The layered clock face costs a lot to redraw (dial, gears, rotated hands).
+  Full refresh while sliding: ~650 ms with default build settings; ~200 ms with
+  `-O2`, QIO flash and code + constant data run from PSRAM
+  (`sdkconfig.defaults`). The same settings cut idle load from ~100 % / 71 %
+  (core 0 / 1) to ~76 % / 37 %.
+- For smooth swipes we slide a **still picture** of the clock
+  (`lv_snapshot_take_to_draw_buf`, RGB565 in PSRAM) and pause the wake word for
+  0.7 s: frames 20-70 ms (with the wake word running: 75-350 ms).
+- Snapshots must be taken on the LVGL task; `app_main`'s stack overflows.
+
 ## Buttons, power, other
 
 - Buttons [schematic 1.75C p.1]: BOOT = Key1 on **GPIO0** (active low, 10k
@@ -175,6 +187,15 @@ BSP API: `bsp_audio_init()`, `bsp_audio_codec_speaker_init()`, `bsp_audio_codec_
 
 Bit-field helpers: `watch_core/axp2101_regs.hpp`; driver: `main/pmic_axp2101.cpp`.
 Don't copy Waveshare's full AXP init (it changes rails and charging).
+
+## AXP2101 status registers (read for the status view)
+
+[AXP2101 datasheet §6.13; read on our unit 2026-12-08]: `0x00` b5 = USB (VBUS)
+good, b3 = battery present; `0x01` [6:5] current direction (1 charge,
+2 discharge), [2:0] charge phase (4 = done); `0xA4` battery percent (fuel
+gauge); `0x34`[5:0]+`0x35` battery voltage in mV (needs `0x30` b0 = 1).
+Our unit **has a battery connected** (84 %, 4120 mV, charging on USB).
+Decoding: `watch_core/device_status`.
 
 ## Display / touch power saving (not used yet)
 

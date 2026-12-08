@@ -40,6 +40,8 @@ watch_core::WifiDemand g_demand;  // guarded by g_mutex
 std::atomic<bool> g_want_connection{false};  // false = don't auto-reconnect
 std::atomic<std::uint32_t> g_radio_on_since{0};
 int g_disconnects = 0;
+std::atomic<bool> g_radio{false};  // radio currently switched on
+esp_netif_t* g_netif = nullptr;
 
 std::uint32_t now_ms() {
     return static_cast<std::uint32_t>(esp_timer_get_time() / 1000);
@@ -74,7 +76,7 @@ void init_driver() {
     ESP_ERROR_CHECK(err);
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_create_default_wifi_sta();
+    g_netif = esp_netif_create_default_wifi_sta();
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
@@ -149,6 +151,7 @@ void service_task(void*) {
             esp_wifi_start();  // STA_START event -> connect
             esp_wifi_set_max_tx_power(80);  // 20 dBm (0.25 dBm units); only valid once started
             radio = true;
+            g_radio = true;
             low_latency = false;  // the driver starts in its default power-save mode
         } else if (!want && radio) {
             g_want_connection = false;
@@ -156,6 +159,7 @@ void service_task(void*) {
             esp_wifi_stop();
             xEventGroupClearBits(g_events, kGotIp);
             radio = false;
+            g_radio = false;
             ESP_LOGI(kTag, "radio off");
         } else if (radio && want_low_latency != low_latency) {
             // With modem sleep the router's acknowledgements and our voice data
@@ -192,6 +196,33 @@ void start() {
     g_mutex = xSemaphoreCreateMutex();
     init_driver();
     xTaskCreate(service_task, "wifi_link", 4096, nullptr, 3, &g_service);
+}
+
+watch_core::WifiStatus status() {
+    watch_core::WifiStatus s;
+#if HAVE_WIFI_SECRETS
+    s.ssid = WIFI_SSID;  // shown on our own screen only, never logged here
+    if (!g_radio) {
+        s.state = watch_core::WifiState::Off;
+        return s;
+    }
+    if (!connected()) {
+        s.state = watch_core::WifiState::Connecting;
+        return s;
+    }
+    s.state = watch_core::WifiState::Connected;
+    wifi_ap_record_t ap{};
+    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+        s.rssi_dbm = ap.rssi;
+    }
+    esp_netif_ip_info_t ip{};
+    if (g_netif != nullptr && esp_netif_get_ip_info(g_netif, &ip) == ESP_OK) {
+        char text[16];
+        esp_ip4addr_ntoa(&ip.ip, text, sizeof(text));
+        s.ip = text;
+    }
+#endif
+    return s;
 }
 
 void request(watch_core::WifiClient client) {

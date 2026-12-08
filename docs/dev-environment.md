@@ -114,6 +114,11 @@ docs/                     device.md, dev-environment.md
   object without them. The VS Code extension may still use ccache: after
   creating `main/wifi_secrets.h` or `main/ai_secrets.h` there, run `fullclean`.
 
+- **Don't cut off flash output** with `Select-Object -First N`: it stops the
+  pipeline and leaves esptool hanging mid-flash, holding COM5 ("Access is
+  denied"). Collect the output first, then filter. After an interrupted flash do
+  a full write (`esptool ... write-flash @flash_args` in `build/`), because
+  `idf.py flash` only writes the differences to the last build.
 - **Component download "corrupted"**: transient. Delete `managed_components/`
   and `dependencies.lock`, then build again.
 - **clangd can't find `stddef.h` / `NULL`**: the `esp-clangd` package lacks

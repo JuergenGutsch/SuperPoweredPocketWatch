@@ -69,3 +69,23 @@ bool Axp2101::set_hard_power_off_hold(int seconds) {
              ok ? "" : " FAILED");
     return ok;
 }
+
+void Axp2101::enable_battery_measurement() {
+    constexpr std::uint8_t kRegAdcEnable = 0x30;  // b0: battery voltage
+    const auto enabled = read(kRegAdcEnable);
+    if (enabled && (*enabled & 0x01) == 0) {
+        write(kRegAdcEnable, static_cast<std::uint8_t>(*enabled | 0x01));
+    }
+}
+
+watch_core::PowerStatus Axp2101::read_power() {
+    const auto status1 = read(0x00);
+    const auto status2 = read(0x01);
+    const auto percent = read(0xA4);
+    const auto vbat_high = read(0x34);
+    const auto vbat_low = read(0x35);
+    if (!status1 || !status2 || !percent || !vbat_high || !vbat_low) {
+        return {};
+    }
+    return watch_core::decode_power(*status1, *status2, *percent, *vbat_high, *vbat_low);
+}

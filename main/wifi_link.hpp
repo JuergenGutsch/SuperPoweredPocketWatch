@@ -11,6 +11,7 @@
 // All functions are thread-safe.
 
 #include "freertos/FreeRTOS.h"
+#include "watch_core/device_status.hpp"
 #include "watch_core/wifi_demand.hpp"
 
 namespace wifi_link {
@@ -27,6 +28,9 @@ void release(watch_core::WifiClient client);
 
 // Connected with an IP address right now?
 bool connected();
+
+// Radio state, network name, signal and IP address for the status view.
+watch_core::WifiStatus status();
 
 // Waits up to `timeout` for a connection. True if connected.
 bool wait_connected(TickType_t timeout);
