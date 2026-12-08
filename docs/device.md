@@ -23,13 +23,14 @@ The **1.75C** (aluminium case, 32 MB flash, side buttons) is NOT the same as the
 | | |
 |---|---|
 | Chip | ESP32-S3R8, QFN56, silicon rev v0.2 [measured] |
-| CPU | dual-core Xtensa LX7, up to 240 MHz [measured: currently configured 160 MHz] |
+| CPU | dual-core Xtensa LX7, up to 240 MHz [configured: 240 MHz] |
 | Radio | Wi-Fi 2.4 GHz 802.11 b/g/n, Bluetooth 5 LE [measured] — no 5 GHz Wi-Fi |
 | PSRAM | 8 MB embedded, octal (AP_3v3) [measured + CircuitPython board page] |
 | Flash | 32 MB external, GigaDevice [measured: "Detected size 32768k"] |
 | Crystal | 40 MHz [measured] |
 
-**Configured in `sdkconfig.defaults`:** PSRAM octal @ 80 MHz (boot log:
+**Configured in `sdkconfig.defaults`:** `-O2`, QIO flash, code and constant
+data run from PSRAM (see "Drawing performance"); PSRAM octal @ 80 MHz (boot log:
 "Found 8MB PSRAM device … memory test OK"), CPU 240 MHz, flash size 16 MB with
 a 6 MB app partition (`partitions.csv`). Flash > 16 MB would need 32-bit
 addressing; the boot warning "Detected size(32768k) larger than … (16384k)"
@@ -104,8 +105,8 @@ BSP API: `bsp_audio_init()`, `bsp_audio_codec_speaker_init()`, `bsp_audio_codec_
 - Internal RAM is the bottleneck (PSRAM has plenty). Typical: ~200 KB free
   before audio, audio (I2S DMA etc.) ≈ 95 KB, ESP-SR AFE + WakeNet ≈ 45 KB,
   ~60 KB left. With AI mode (voice session, oscilloscope screen) ~42 KB left;
-  while connected to Deepgram (TLS, WebSocket) ~33 KB left [measured 2026-12-06]
-  [measured 2026-12-05].
+  while connected to Deepgram (TLS, WebSocket) ~33 KB left [measured
+  2026-12-05/06].
 - The BSP's display setup (50-row LVGL buffers in PSRAM) makes the SPI driver
   allocate a ~47 KB **contiguous internal** bounce buffer per frame band →
   `Draw bitmap failed: ESP_ERR_NO_MEM` once ESP-SR runs. `psram_dma_direct`

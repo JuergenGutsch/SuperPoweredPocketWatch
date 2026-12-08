@@ -162,8 +162,10 @@ we stay on `nova-3`.
   ≤ 325 ms, no disconnects.
 
 **Open:**
-1. Idle load with the wake word listening: core 0 ≈ 100 %, core 1 ≈ 70 %
-   (clock face ≈ 35 % of a core, AFE feed ≈ 60 %). Wasteful and fragile.
+1. Idle load with the wake word listening: since the speed settings of
+   2026-12-08 core 0 ≈ 76 %, core 1 ≈ 37 % (before: 100 / 70 %). Clock face
+   ≈ 28 %, AFE feed ≈ 48 % of core 0 — could still be lower for battery life.
+   A conversation has not been measured with these settings yet.
 2. Wi-Fi sometimes needs up to ~50 s to join (router ignores auth requests at
    weak signal). A "Hey Nova" in that window ends with the "sorry" tone.
 3. A Wi-Fi drop mid-conversation ends the conversation (no reconnect).

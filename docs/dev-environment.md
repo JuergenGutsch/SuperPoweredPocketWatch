@@ -76,12 +76,13 @@ CMakeLists.txt            ESP-IDF project "SuperPoweredPocketWatch"
 main/                     firmware entry point (app_main) + hardware wiring:
                           display (own LVGL/panel setup), audio (I2S + codecs, TDM),
                           wake_word (ESP-SR "Hey Nova"), voice_session (AI mode,
-                          parrot for now), wifi_link (Wi-Fi on demand),
+                          Deepgram AI), wifi_link (Wi-Fi on demand),
                           time_sync, pmic_axp2101
   idf_component.yml       managed dependencies (Waveshare BSP, ...)
 components/
   watch_core/             hardware-independent C++ logic (NO ESP-IDF headers)
-  watch_face/             LVGL analog watch face + AI-mode oscilloscope (AiFace),
+  watch_face/             LVGL analog watch face, AI-mode oscilloscope (AiFace),
+                          status view (StatusFace),
                           generated artwork (assets/, generated/)
 partitions.csv            flash layout (6 MB app, 2 MB "model" partition for ESP-SR)
 sdkconfig.defaults        our config changes (PSRAM, flash size, CPU speed, ...)
